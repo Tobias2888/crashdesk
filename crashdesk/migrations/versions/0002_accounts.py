@@ -142,6 +142,8 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("token_id", "app_id"),
     )
     op.add_column("users", sa.Column("email_verified_at", sa.DateTime(timezone=True), nullable=True))
+    # Accounts from before could only be made with `crashdesk create-admin`: their addresses are known
+    op.execute("UPDATE users SET email_verified_at = created_at")
     op.add_column("users", sa.Column("password_changed_at", sa.DateTime(timezone=True), nullable=True))
     op.add_column("users", sa.Column("totp_secret", sa.String(length=255), nullable=True))
     op.add_column("users", sa.Column("totp_pending", sa.String(length=255), nullable=True))

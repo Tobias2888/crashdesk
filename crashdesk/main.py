@@ -17,7 +17,7 @@ from crashdesk.db import Database
 from crashdesk.ratelimit import RateLimit
 from crashdesk.security.mail import Mailer
 from crashdesk.security.tokens import Keys
-from crashdesk.web import account, apps, auth
+from crashdesk.web import account, admin, apps, auth, problems
 from crashdesk.web.core import Redirect, redirect, render
 
 MINUTES = 60
@@ -60,7 +60,7 @@ def create_app(settings: Settings | None = None, mailer: Mailer | None = None, m
     app.state.limits = Limits()
     app.state.crash_limit = app.state.limits.crash
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "web" / "static"), name="static")
-    for router in (ingest.router, api.router, auth.router, account.router, apps.router):
+    for router in (ingest.router, api.router, auth.router, account.router, apps.router, problems.router, admin.router):
         app.include_router(router)
 
     @app.get("/health/live")

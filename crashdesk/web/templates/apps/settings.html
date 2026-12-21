@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ app.name }}{% endblock %}
 {% block content %}
-<h1>{{ app.name }} <span class="tag">{{ member.role }}</span></h1>
+<h1><a href="/apps/{{ app.slug }}">{{ app.name }}</a> · Settings <span class="tag">{{ member.role }}</span></h1>
 
 <h2>Where the app sends</h2>
 <div class="card">

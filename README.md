@@ -4,8 +4,8 @@ Self-hosted server that collects crash reports and logs of many apps. People get
 login, create apps, and look at, search and download what their apps sent in a web UI.
 
 > Work in progress. Done: crash intake, PostgreSQL storage, health checks, Docker image, accounts with required
-> 2FA (authenticator app, passkeys, recovery codes), apps with members and invitations, read-only API tokens.
-> Coming: crash and log viewer, admin panel, log intake, alerts.
+> 2FA (authenticator app, passkeys, recovery codes), apps with members and invitations, crash viewer with downloads,
+> admin panel, read-only API. Coming: log intake and viewer, retention, alerts.
 
 Licence: [AGPL-3.0](LICENSE). You may run and change it freely; if you offer a changed version to others over a
 network, you have to publish your changes.
@@ -29,7 +29,7 @@ every start.
 ## Accounts
 
 - **Registration** is *closed* on a new server: only people invited by e-mail can create an account. An admin can
-  open or pause it (admin panel, coming). The first admin is made with `crashdesk create-admin <e-mail>`.
+  open or pause it in the admin panel. The first admin is made with `crashdesk create-admin <e-mail>`.
 - **Two-factor login is required.** After the first login every account sets up an authenticator app (TOTP) or a
   passkey before it can see anything, and gets 10 one-time recovery codes. 2FA cannot be switched off; the last
   second factor cannot be removed.
@@ -40,8 +40,22 @@ every start.
 - **Password reset** by e-mail link (30 minutes, once); it logs out every session, and the second step stays.
 - **Sessions** are listed with browser, network (last part of the address hidden), start and last activity; each can be
   ended, or all others at once.
-- Lost every factor and all recovery codes: `crashdesk reset-2fa <e-mail>` (or the admin panel, coming).
+- Lost every factor and all recovery codes: an admin resets it in the admin panel, or `crashdesk reset-2fa <e-mail>`.
 - `SECRET_KEY` encrypts the TOTP secrets: if it changes, everyone has to set up their authenticator app again.
+
+## Crashes in the web UI
+
+An app's page lists its crash *problems*, most frequent first (or by last seen / newest), filtered by version. A
+problem shows where it crashed, the systems it happened on and every kept report with its stack. Everything can be
+downloaded: one report as `.json`, a problem with all its reports as `.zip`. Owners can delete reports and problems.
+
+## Admin panel
+
+For admins (`/admin`): list and search users (created, last login, second step, number of apps), lock and unlock
+accounts (locking ends their sessions and stops their API tokens), send a password reset link (admins never see or set
+passwords), reset someone's second step, make or remove admins, invite people to create an account, and set
+registration to open, paused (with a message) or closed. Every change needs a fresh confirmation and is written to the
+audit log, which the panel shows.
 
 ## Apps and API tokens
 
@@ -53,9 +67,18 @@ is shown once and stored only as a hash:
 curl -H "Authorization: Bearer cd_..." https://crashes.example.org/api/v1/apps
 ```
 
+| Endpoint | |
+|---|---|
+| `GET /api/v1/apps` | apps the token may read |
+| `GET /api/v1/apps/<slug>/problems?version=&sort=count\|last\|first&page=` | problems, 50 per page |
+| `GET /api/v1/apps/<slug>/problems/<id>` | a problem with its reports |
+| `GET /api/v1/apps/<slug>/problems/<id>/download` | the same as `.zip` |
+
 ## E-mail
 
-`crashdesk send-test-mail you@example.org` checks the SMTP settings. Without SMTP, mails are only logged.
+The admin panel shows the SMTP settings in use (never the password) and has a **Send test mail** button that sends
+right away and shows why it failed, if it does. `crashdesk send-test-mail you@example.org` does the same on the
+command line. Without SMTP, mails are only logged.
 
 ## Health checks
 

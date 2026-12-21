@@ -15,6 +15,7 @@
       {% if user %}
         <a href="/apps">Apps</a>
         <a href="/account">Account</a>
+        {% if user.is_admin %}<a href="/admin">Admin</a>{% endif %}
       {% endif %}
     </nav>
     {% if session %}
@@ -31,7 +32,12 @@
       "session-ended": "Session ended.", "sessions-ended": "All other sessions ended.", "token-revoked": "Token revoked.",
       "few-codes": "You have only a few recovery codes left. Make new ones below.", "saved": "Saved.",
       "key": "New key made. Builds with the old key can no longer send.", "invited": "Invitation sent.",
-      "removed": "Removed.", "left": "You left the app.", "deleted": "App deleted."} %}
+      "removed": "Removed.", "left": "You left the app.", "deleted": "App deleted.",
+      "problem-deleted": "Problem deleted.", "report-deleted": "Report deleted.", "locked": "Account locked; its sessions were ended.",
+      "unlocked": "Account unlocked.", "reset-sent": "A link to set a new password was sent.",
+      "2fa-reset": "Second step reset: they set it up again at their next login.", "not-yourself": "Not for your own account.",
+      "last-admin": "The last admin cannot be locked.", "bad-email": "That is not an e-mail address.",
+      "exists": "There is an account with this address already."} %}
     {% if done and done in messages %}<div class="notice ok">{{ messages[done] }}</div>{% endif %}
     {% if error %}<div class="notice error">{{ error }}</div>{% endif %}
     {% block content %}{% endblock %}

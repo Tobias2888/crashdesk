@@ -8,7 +8,7 @@
     <tr><th>App</th><th>Short name</th><th>Your role</th><th></th></tr>
     {% for member in memberships %}
     <tr>
-      <td><strong>{{ member.app.name }}</strong></td>
+      <td><a href="/apps/{{ member.app.slug }}"><strong>{{ member.app.name }}</strong></a></td>
       <td><code>{{ member.app.slug }}</code></td>
       <td>{{ member.role }}</td>
       <td><a href="/apps/{{ member.app.slug }}/settings">Settings</a></td>

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}{{ problem.reason }} in {{ app.name }} {{ problem.version }}{% endblock %}
+{% block content %}
+<p class="small"><a href="/apps/{{ app.slug }}">← {{ app.name }}</a></p>
+<h1><code>{{ problem.reason }}</code> in {{ problem.version }}</h1>
+<div class="card">
+  <p><code>{{ problem.top_frame }}</code></p>
+  {% if problem.message %}<p>{{ problem.message }}</p>{% endif %}
+  <p class="small muted">{{ problem.count }} crashes · first {{ problem.first_seen | when }} · last {{ problem.last_seen | when }}
+    · {{ reports | length }} reports kept</p>
+  {% if systems %}<p class="small">Systems: {% for name, count in systems %}{{ name }} ({{ count }}){% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+  <div class="actions">
+    <a class="button secondary" href="/apps/{{ app.slug }}/problems/{{ problem.id }}/download">Download all (.zip)</a>
+    {% if member.role == "owner" %}
+    <form method="post" action="/apps/{{ app.slug }}/problems/{{ problem.id }}/delete">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Delete problem</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+<h2>Reports</h2>
+{% for report in reports %}
+<details class="card" {% if loop.first %}open{% endif %}>
+  <summary>{{ report.received_at | when }} · {{ report.system }} · after {{ report.seconds }} s</summary>
+  {% if report.message %}<p>{{ report.message }}</p>{% endif %}
+  <pre>{% for frame in report.stack %}{{ loop.index0 }}  {{ frame }}
+{% endfor %}</pre>
+  <div class="actions">
+    <a href="/apps/{{ app.slug }}/reports/{{ report.id }}/download">Download (.json)</a>
+    {% if member.role == "owner" %}
+    <form method="post" action="/apps/{{ app.slug }}/reports/{{ report.id }}/delete">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Delete</button>
+    </form>
+    {% endif %}
+  </div>
+</details>
+{% endfor %}
+{% endblock %}

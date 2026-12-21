@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Admin{% endblock %}
+{% block content %}
+<h1>Admin</h1>
+<p class="actions"><strong>Users</strong> <a href="/admin/audit">Audit log</a></p>
+<p class="small muted">Every change here asks for a fresh confirmation and is written to the audit log.</p>
+
+<h2>Registration</h2>
+<div class="card">
+  <form method="post" action="/admin/registration">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="checks">
+      <label><input type="radio" name="mode" value="open" {% if registration == "open" %}checked{% endif %}> <span><strong>Open</strong>: anyone can create an account (after confirming the e-mail address)</span></label>
+      <label><input type="radio" name="mode" value="paused" {% if registration == "paused" %}checked{% endif %}> <span><strong>Paused</strong>: temporarily closed, with the message below</span></label>
+      <label><input type="radio" name="mode" value="closed" {% if registration == "closed" %}checked{% endif %}> <span><strong>Closed</strong>: only invited people</span></label>
+    </div>
+    <label for="message">Message while paused</label>
+    <input id="message" type="text" name="message" maxlength="500" value="{{ registration_message }}" placeholder="e.g. Back next week">
+    <div class="actions"><button class="secondary">Save</button></div>
+  </form>
+  <form method="post" action="/admin/invite">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="invite">Invite someone to create an account</label>
+    <div class="actions"><input id="invite" class="inline" type="email" name="email" placeholder="e-mail" required> <button class="secondary">Send invitation</button></div>
+  </form>
+</div>
+
+<h2>E-mail</h2>
+<div class="card">
+  {% if mail_sent %}<div class="notice ok">Test mail sent to {{ mail_sent }}. If it does not arrive, look in the spam folder.</div>{% endif %}
+  {% if mail_error %}<div class="notice error">The test mail could not be sent: {{ mail_error }}</div>{% endif %}
+  {% if mail_ready %}
+    <p class="small">Mails go out through <code>{{ smtp.smtp_host }}:{{ smtp.smtp_port }}</code> as <code>{{ smtp.smtp_from }}</code>{% if smtp.smtp_user %}, logged in as <code>{{ smtp.smtp_user }}</code>{% endif %}.</p>
+  {% else %}
+    <p class="small">SMTP is not set up yet: set <code>SMTP_HOST</code>, <code>SMTP_PORT</code>, <code>SMTP_USER</code>, <code>SMTP_PASSWORD</code> and <code>SMTP_FROM</code> in <code>.env</code> and restart. Until then no mails are sent (password resets, invitations, notices).</p>
+  {% endif %}
+  <form method="post" action="/admin/test-mail">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="test-to">Send a test mail to</label>
+    <div class="actions">
+      <input id="test-to" class="inline" type="email" name="to" value="{{ session.user.email }}" required>
+      <button class="secondary">Send test mail</button>
+    </div>
+  </form>
+</div>
+
+<h2>Users ({{ total }})</h2>
+<form class="actions" method="get" action="/admin">
+  <input class="inline" type="text" name="q" value="{{ q }}" placeholder="Search e-mail" aria-label="Search e-mail">
+  <button class="secondary">Search</button>
+</form>
+<div class="card">
+  <table>
+    <tr><th>E-mail</th><th>Created</th><th>Last login</th><th>Second step</th><th>Apps</th><th></th></tr>
+    {% for person in people %}{% set account = person.user %}
+    <tr>
+      <td>{{ account.email }}
+        {% if account.is_admin %}<span class="tag">admin</span>{% endif %}
+        {% if account.is_locked %}<span class="tag">locked</span>{% endif %}
+        {% if not account.email_verified_at %}<span class="tag">not confirmed</span>{% endif %}</td>
+      <td class="small">{{ account.created_at | when }}</td>
+      <td class="small">{{ account.last_login_at | when }}</td>
+      <td class="small">{{ person.second }}</td>
+      <td>{{ person.apps }}</td>
+      <td class="small">
+        {% if account.id != session.user_id %}
+          <form method="post" action="/admin/users/{{ account.id }}/{{ 'unlock' if account.is_locked else 'lock' }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">{{ "Unlock" if account.is_locked else "Lock" }}</button></form> ·
+          <form method="post" action="/admin/users/{{ account.id }}/reset-password"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Send password link</button></form> ·
+          <form method="post" action="/admin/users/{{ account.id }}/reset-2fa"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Reset 2FA</button></form> ·
+          <form method="post" action="/admin/users/{{ account.id }}/admin"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="admin" value="{{ 'false' if account.is_admin else 'true' }}"><button class="link">{{ "Remove admin" if account.is_admin else "Make admin" }}</button></form>
+        {% else %}<span class="muted">you</span>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% if pages > 1 %}
+<p class="actions">
+  {% if page > 0 %}<a href="?q={{ q | urlencode }}&page={{ page - 1 }}">Previous page</a>{% endif %}
+  <span class="muted small">Page {{ page + 1 }} of {{ pages }}</span>
+  {% if page + 1 < pages %}<a href="?q={{ q | urlencode }}&page={{ page + 1 }}">Next page</a>{% endif %}
+</p>
+{% endif %}
+{% endblock %}

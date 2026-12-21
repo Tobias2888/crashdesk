@@ -119,9 +119,9 @@ def send_test_mail(settings: Settings, options: argparse.Namespace) -> int:
     if not mailer.is_configured:
         print("SMTP is not set up: set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD and SMTP_FROM", file=sys.stderr)
         return 1
-    ok = mailer.send(Mail(to=options.to, subject="Crashdesk test mail", text="E-mail from Crashdesk works.\n"))
-    print("Sent." if ok else "Could not send: see the message above.")
-    return 0 if ok else 1
+    error = mailer.deliver(Mail(to=options.to, subject="Crashdesk test mail", text="E-mail from Crashdesk works.\n"))
+    print("Sent." if error is None else f"Could not send: {error}", file=sys.stdout if error is None else sys.stderr)
+    return 0 if error is None else 1
 
 
 def main(argv: list[str] | None = None) -> int:

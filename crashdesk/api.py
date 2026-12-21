@@ -39,3 +39,37 @@ TokenApps = Annotated[list[App], Depends(token_apps)]
 @router.get("/apps")
 def list_apps(apps: TokenApps) -> list[dict]:
     return [{"slug": app.slug, "name": app.name} for app in apps]
+
+
+def app_of(apps: list[App], slug: str) -> App:
+    for app in apps:
+        if app.slug == slug:
+            return app
+    raise HTTPException(404, "No such app for this token")
+
+
+@router.get("/apps/{slug}/problems")
+def problems(apps: TokenApps, db: Db, slug: str, version: str = "", sort: str = "count", page: int = 0) -> dict:
+    """Crash problems, 50 per page. sort: count (default), last or first."""
+    from crashdesk.web.problems import PAGE, list_problems, problem_json
+
+    rows, total = list_problems(db, app_of(apps, slug), version, sort, max(0, min(page, 10000)))
+    return {"total": total, "page": page, "per_page": PAGE, "problems": [problem_json(row) for row in rows]}
+
+
+@router.get("/apps/{slug}/problems/{problem_id}")
+def problem(apps: TokenApps, db: Db, slug: str, problem_id: int) -> dict:
+    from crashdesk.web.problems import find_problem, problem_json, problem_reports, report_json
+
+    found = find_problem(db, app_of(apps, slug), problem_id)
+    return problem_json(found) | {"reports": [report_json(report) for report in problem_reports(db, found)]}
+
+
+@router.get("/apps/{slug}/problems/{problem_id}/download")
+def problem_download(apps: TokenApps, db: Db, slug: str, problem_id: int):
+    from crashdesk.web.problems import attachment, find_problem, problem_reports, problem_zip
+
+    app = app_of(apps, slug)
+    found = find_problem(db, app, problem_id)
+    name = f"{slug}-{found.version}-{found.fingerprint}.zip"
+    return attachment(problem_zip(app, found, problem_reports(db, found)), "application/zip", name)
