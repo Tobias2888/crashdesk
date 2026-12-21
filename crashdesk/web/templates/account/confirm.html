@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Confirm it's you{% endblock %}
+{% block width %}narrow{% endblock %}
+{% block content %}
+<h1>Confirm it's you</h1>
+<p class="muted">This change needs a fresh confirmation. It lasts for 10 minutes.</p>
+<div class="card">
+  {% if account.passkeys %}
+    <button data-passkey="confirm" data-options="/account/confirm/passkey/options" data-submit="/account/confirm/passkey" data-next="{{ next }}">Confirm with a passkey</button>
+    <p id="passkey-error" class="error-text"></p>
+    <p class="or">or</p>
+  {% endif %}
+  <form method="post" action="/account/confirm">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next" value="{{ next }}">
+    <label for="password">Password</label>
+    <input id="password" type="password" name="password" autocomplete="current-password" required>
+    <label for="code">Code from your authenticator app, or a recovery code</label>
+    <input id="code" type="text" name="code" autocomplete="one-time-code" required>
+    <div class="actions"><button>Confirm</button></div>
+  </form>
+</div>
+{% endblock %}

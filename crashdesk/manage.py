@@ -6,13 +6,13 @@ import re
 import secrets
 import sys
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from crashdesk import migrate
 from crashdesk.config import Settings
-from crashdesk.db import Database
-from crashdesk.models import App, Membership, User
-from crashdesk.passwords import hash_password, password_problem
+from crashdesk.db import Database, utcnow
+from crashdesk.models import App, AuditEntry, Membership, Passkey, RecoveryCode, User, WebSession
+from crashdesk.security.passwords import hash_password, password_problem
 
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,48}[a-z0-9]")
 
@@ -55,7 +55,15 @@ def create_admin(settings: Settings, options: argparse.Namespace) -> int:
         if getpass.getpass("Again: ") != password:
             print("The passwords differ", file=sys.stderr)
             return 1
-        session.add(User(email=email, password_hash=hash_password(password), is_admin=True))
+        session.add(
+            User(
+                email=email,
+                password_hash=hash_password(password),
+                is_admin=True,
+                email_verified_at=utcnow(),
+                password_changed_at=utcnow(),
+            )
+        )
         session.commit()
     print(f"Admin {email} created. Two-factor login is set up at the first login.")
     return 0
@@ -82,6 +90,40 @@ def create_app_command(settings: Settings, options: argparse.Namespace) -> int:
     return 0
 
 
+def reset_2fa(settings: Settings, options: argparse.Namespace) -> int:
+    db = Database(settings.database_url)
+    with db.sessions() as session:
+        user = session.scalar(select(User).where(User.email == options.email.strip().lower()))
+        if user is None:
+            print(f"No user {options.email}", file=sys.stderr)
+            return 1
+        reset_second_factors(session, user)
+        session.add(AuditEntry(action="2FA reset", user_id=user.id, details="from the command line"))
+        session.commit()
+    print(f"2FA of {user.email} reset: they set it up again at their next login.")
+    return 0
+
+
+def reset_second_factors(session, user: User) -> None:
+    """For people who lost every factor: they must set up a new one at their next login. Logs them out."""
+    user.totp_secret = user.totp_pending = user.totp_enabled_at = user.totp_last_step = None
+    session.execute(delete(Passkey).where(Passkey.user_id == user.id))
+    session.execute(delete(RecoveryCode).where(RecoveryCode.user_id == user.id))
+    session.execute(delete(WebSession).where(WebSession.user_id == user.id))
+
+
+def send_test_mail(settings: Settings, options: argparse.Namespace) -> int:
+    from crashdesk.security.mail import Mail, Mailer
+
+    mailer = Mailer(settings)
+    if not mailer.is_configured:
+        print("SMTP is not set up: set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD and SMTP_FROM", file=sys.stderr)
+        return 1
+    ok = mailer.send(Mail(to=options.to, subject="Crashdesk test mail", text="E-mail from Crashdesk works.\n"))
+    print("Sent." if ok else "Could not send: see the message above.")
+    return 0 if ok else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="crashdesk", description="Crashdesk server")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -96,6 +138,10 @@ def main(argv: list[str] | None = None) -> int:
     app.add_argument("--slug", required=True)
     app.add_argument("--marker", required=True, help="text every crash must have in a stack frame, e.g. SYNTRA")
     app.add_argument("--owner", required=True, help="e-mail of the owner")
+    reset = commands.add_parser("reset-2fa", help="remove all second factors of a user who lost them")
+    reset.add_argument("email")
+    mail = commands.add_parser("send-test-mail", help="check the SMTP settings")
+    mail.add_argument("to")
     options = parser.parse_args(argv)
 
     settings = Settings.from_env()
@@ -108,6 +154,10 @@ def main(argv: list[str] | None = None) -> int:
         return create_admin(settings, options)
     if options.command == "create-app":
         return create_app_command(settings, options)
+    if options.command == "reset-2fa":
+        return reset_2fa(settings, options)
+    if options.command == "send-test-mail":
+        return send_test_mail(settings, options)
     return 2
 
 

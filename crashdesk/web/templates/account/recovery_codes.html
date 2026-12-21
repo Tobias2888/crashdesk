@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Recovery codes{% endblock %}
+{% block width %}narrow{% endblock %}
+{% block content %}
+<h1>Your recovery codes</h1>
+<div class="notice error">Save them now: they are shown only this once.</div>
+<div class="card">
+  <p>If you lose your phone and passkeys, each of these codes lets you log in once.</p>
+  <div class="codes">{% for code in codes %}<span>{{ code }}</span>{% endfor %}</div>
+  <div class="actions">
+    <a class="button secondary" download="crashdesk-recovery-codes.txt" href="data:text/plain;charset=utf-8,{{ download | urlencode }}">Download as a file</a>
+    <a class="button" href="/account">I saved them</a>
+  </div>
+</div>
+{% endblock %}

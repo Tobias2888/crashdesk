@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Register{% endblock %}
+{% block width %}narrow{% endblock %}
+{% block content %}
+<h1>Register</h1>
+{% if invite or mode == "open" %}
+<div class="card">
+  {% if invite %}<p>You were invited{% if invite.app %} to <strong>{{ invite.app.name }}</strong>{% endif %}.</p>{% endif %}
+  <form method="post" action="/register">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="invite" value="{{ invite_token }}">
+    <label for="email">E-mail</label>
+    {% if invite %}
+      <input id="email" type="email" name="email" value="{{ invite.email }}" readonly>
+    {% else %}
+      <input id="email" type="email" name="email" value="{{ email or '' }}" autocomplete="username" required autofocus>
+    {% endif %}
+    <label for="password">Password (at least 12 characters)</label>
+    <input id="password" type="password" name="password" autocomplete="new-password" minlength="12" required>
+    <label for="password_again">Password again</label>
+    <input id="password_again" type="password" name="password_again" autocomplete="new-password" minlength="12" required>
+    <div class="actions"><button>Create account</button></div>
+  </form>
+  <p class="muted small">After this you set up a second step for the login: an authenticator app or a passkey.</p>
+</div>
+{% elif mode == "paused" %}
+<div class="card">
+  <p>Registration is paused for now.</p>
+  {% if message %}<p>{{ message }}</p>{% endif %}
+</div>
+{% else %}
+<div class="card"><p>This server only accepts people who were invited. Ask its admin or the owner of an app for an invitation.</p></div>
+{% endif %}
+<p class="muted small"><a href="/login">Log in</a></p>
+{% endblock %}

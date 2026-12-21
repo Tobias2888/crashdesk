@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}New password{% endblock %}
+{% block width %}narrow{% endblock %}
+{% block content %}
+<h1>Set a new password</h1>
+<div class="card">
+  <form method="post" action="/reset/{{ token }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="password">New password (at least 12 characters)</label>
+    <input id="password" type="password" name="password" autocomplete="new-password" minlength="12" required autofocus>
+    <label for="password_again">Again</label>
+    <input id="password_again" type="password" name="password_again" autocomplete="new-password" minlength="12" required>
+    <div class="actions"><button>Save</button></div>
+  </form>
+  <p class="muted small">All sessions of the account are logged out.</p>
+</div>
+{% endblock %}

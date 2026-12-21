@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Apps{% endblock %}
+{% block content %}
+<h1>Apps</h1>
+{% if memberships %}
+<div class="card">
+  <table>
+    <tr><th>App</th><th>Short name</th><th>Your role</th><th></th></tr>
+    {% for member in memberships %}
+    <tr>
+      <td><strong>{{ member.app.name }}</strong></td>
+      <td><code>{{ member.app.slug }}</code></td>
+      <td>{{ member.role }}</td>
+      <td><a href="/apps/{{ member.app.slug }}/settings">Settings</a></td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% else %}<p class="muted">No apps yet. Create one, or ask an owner to invite you.</p>{% endif %}
+
+<h2>New app</h2>
+<div class="card">
+  <form method="post" action="/apps">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="name">Name</label>
+    <input id="name" type="text" name="name" maxlength="100" value="{{ form.name if form else '' }}" required>
+    <label for="slug">Short name (a-z, 0-9, -)</label>
+    <input id="slug" type="text" name="slug" maxlength="50" pattern="[a-z0-9][a-z0-9\-]*[a-z0-9]" value="{{ form.slug if form else '' }}" required>
+    <label for="marker">Marker</label>
+    <input id="marker" type="text" name="marker" maxlength="100" value="{{ form.marker if form else '' }}" placeholder="e.g. MyApp" required>
+    <p class="small muted">Every crash report must have a stack frame containing this text (e.g. the program's name). Others are refused.</p>
+    <div class="actions"><button>Create app</button></div>
+  </form>
+</div>
+{% endblock %}

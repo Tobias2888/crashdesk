@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}{{ app.name }}{% endblock %}
+{% block content %}
+<h1>{{ app.name }} <span class="tag">{{ member.role }}</span></h1>
+
+<h2>Where the app sends</h2>
+<div class="card">
+  <p>Crash reports: <code>{{ crash_url }}</code></p>
+  <p class="small muted">The key in this address is public: it is part of the app's builds and only says which app a report belongs to.</p>
+  {% if member.role == "owner" %}
+  <form method="post" action="/apps/{{ app.slug }}/key">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="secondary">Make a new key</button> <span class="small muted">Builds with the old key can no longer send.</span>
+  </form>
+  {% endif %}
+</div>
+
+{% if member.role == "owner" %}
+<h2>Settings</h2>
+<div class="card">
+  <form method="post" action="/apps/{{ app.slug }}/settings">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="name">Name</label>
+    <input id="name" type="text" name="name" maxlength="100" value="{{ app.name }}" required>
+    <label for="marker">Marker (text every crash must have in a stack frame)</label>
+    <input id="marker" type="text" name="marker" maxlength="100" value="{{ app.frame_marker }}" required>
+    <label for="retention">Keep reports and logs for (days)</label>
+    <input id="retention" class="inline" type="number" name="retention_days" min="1" max="3650" value="{{ app.retention_days }}" required>
+    <div class="actions"><button class="secondary">Save</button></div>
+  </form>
+</div>
+{% endif %}
+
+<h2>People</h2>
+<div class="card">
+  <table>
+    <tr><th>E-mail</th><th>Role</th><th></th></tr>
+    {% for other in members %}
+    <tr>
+      <td>{{ other.user.email }}</td>
+      <td>
+        {% if member.role == "owner" and other.user_id != member.user_id %}
+        <form method="post" action="/apps/{{ app.slug }}/members/{{ other.user_id }}/role">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <select class="inline" name="role" aria-label="Role">
+            <option value="member" {% if other.role == "member" %}selected{% endif %}>member</option>
+            <option value="owner" {% if other.role == "owner" %}selected{% endif %}>owner</option>
+          </select>
+          <button class="link">Change</button>
+        </form>
+        {% else %}{{ other.role }}{% endif %}
+      </td>
+      <td>
+        {% if member.role == "owner" or other.user_id == member.user_id %}
+        <form method="post" action="/apps/{{ app.slug }}/members/{{ other.user_id }}/remove">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="link">{% if other.user_id == member.user_id %}Leave{% else %}Remove{% endif %}</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% if member.role == "owner" %}
+    {% if invites %}
+    <h3>Open invitations</h3>
+    <table>
+      {% for invite in invites %}
+      <tr><td>{{ invite.email }}</td><td>{{ invite.role }}</td><td class="small">until {{ invite.expires_at | when }}</td>
+        <td><form method="post" action="/apps/{{ app.slug }}/invites/{{ invite.id }}/cancel"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Cancel</button></form></td></tr>
+      {% endfor %}
+    </table>
+    {% endif %}
+    <form method="post" action="/apps/{{ app.slug }}/invites">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="invite-email">Invite someone</label>
+      <div class="actions">
+        <input id="invite-email" class="inline" type="email" name="email" placeholder="e-mail" required>
+        <select class="inline" name="role" aria-label="Role"><option value="member">member</option><option value="owner">owner</option></select>
+        <button class="secondary">Send invitation</button>
+      </div>
+    </form>
+  {% endif %}
+</div>
+
+{% if member.role == "owner" %}
+<h2>Delete</h2>
+<div class="card">
+  <form method="post" action="/apps/{{ app.slug }}/delete">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p>Deletes the app with all its crash reports and logs. This cannot be undone.</p>
+    <label for="confirm">Type <code>{{ app.slug }}</code> to confirm</label>
+    <input id="confirm" class="inline" type="text" name="confirm" required>
+    <button>Delete app</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

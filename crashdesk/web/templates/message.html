@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block width %}narrow{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+{% if text %}<p>{{ text }}</p>{% endif %}
+<p><a href="/">Back to {{ product }}</a></p>
+{% endblock %}

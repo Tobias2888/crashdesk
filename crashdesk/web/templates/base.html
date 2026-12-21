@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf" content="{{ csrf }}">
+  <meta name="referrer" content="same-origin">
+  <title>{% block title %}{{ product }}{% endblock %} · {{ product }}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/">{{ product }}</a>
+    <nav>
+      {% if user %}
+        <a href="/apps">Apps</a>
+        <a href="/account">Account</a>
+      {% endif %}
+    </nav>
+    {% if session %}
+      <span class="muted small">{{ session.user.email }}</span>
+      <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Log out</button></form>
+    {% endif %}
+  </header>
+  <main class="{% block width %}{% endblock %}">
+    {% set messages = {
+      "logged-out": "You are logged out.", "verified": "E-mail address confirmed. You can log in now.",
+      "reset": "Password changed. Log in with the new one.", "too-many": "Too many wrong codes. Log in again.",
+      "totp": "Authenticator app set up.", "totp-removed": "Authenticator app removed.", "passkey": "Passkey added.",
+      "passkey-removed": "Passkey removed.", "renamed": "Renamed.", "password": "Password changed; your other sessions were logged out.",
+      "session-ended": "Session ended.", "sessions-ended": "All other sessions ended.", "token-revoked": "Token revoked.",
+      "few-codes": "You have only a few recovery codes left. Make new ones below.", "saved": "Saved.",
+      "key": "New key made. Builds with the old key can no longer send.", "invited": "Invitation sent.",
+      "removed": "Removed.", "left": "You left the app.", "deleted": "App deleted."} %}
+    {% if done and done in messages %}<div class="notice ok">{{ messages[done] }}</div>{% endif %}
+    {% if error %}<div class="notice error">{{ error }}</div>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+  <script src="/static/passkey.js" defer></script>
+</body>
+</html>
