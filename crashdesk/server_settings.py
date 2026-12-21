@@ -9,6 +9,8 @@ DEFAULTS = {
     # A new server starts closed: nobody can create an account without an invitation until an admin opens it
     "registration": "closed",
     "registration_message": "",
+    # "on": people who register themselves must open a link sent by e-mail before they can log in (needs SMTP)
+    "email_confirmation": "off",
 }
 
 

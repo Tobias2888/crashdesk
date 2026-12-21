@@ -28,6 +28,9 @@ every start.
 
 - **Registration** is *closed* on a new server: only people invited by e-mail can create an account. An admin can
   open or pause it in the admin panel. The first admin is made with `crashdesk create-admin <e-mail>`.
+- With registration open, new accounts can start right away. In the admin panel, *New accounts must confirm their
+  e-mail address* (off by default, needs SMTP) makes them open a link from a mail first. Without it, nobody checks that
+  an address belongs to the person who typed it, and the register form says when an address is taken.
 - **Two-factor login is required.** After the first login every account sets up an authenticator app (TOTP) or a
   passkey before it can see anything, and gets 10 one-time recovery codes. 2FA cannot be switched off; the last
   second factor cannot be removed.

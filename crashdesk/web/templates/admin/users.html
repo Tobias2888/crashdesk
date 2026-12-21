@@ -10,10 +10,12 @@
   <form method="post" action="/admin/registration">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="checks">
-      <label><input type="radio" name="mode" value="open" {% if registration == "open" %}checked{% endif %}> <span><strong>Open</strong>: anyone can create an account (after confirming the e-mail address)</span></label>
+      <label><input type="radio" name="mode" value="open" {% if registration == "open" %}checked{% endif %}> <span><strong>Open</strong>: anyone can create an account</span></label>
       <label><input type="radio" name="mode" value="paused" {% if registration == "paused" %}checked{% endif %}> <span><strong>Paused</strong>: temporarily closed, with the message below</span></label>
       <label><input type="radio" name="mode" value="closed" {% if registration == "closed" %}checked{% endif %}> <span><strong>Closed</strong>: only invited people</span></label>
     </div>
+    <div class="checks"><label><input type="checkbox" name="email_confirmation" value="true" {% if email_confirmation %}checked{% endif %}>
+      <span>New accounts must confirm their e-mail address with a link first{% if not mail_ready %} <span class="muted">(needs e-mail, which is not set up)</span>{% endif %}</span></label></div>
     <label for="message">Message while paused</label>
     <input id="message" type="text" name="message" maxlength="500" value="{{ registration_message }}" placeholder="e.g. Back next week">
     <div class="actions"><button class="secondary">Save</button></div>
