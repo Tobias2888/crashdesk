@@ -5,7 +5,7 @@ login, create apps, and look at, search and download what their apps sent in a w
 
 > Work in progress. Done: crash intake, PostgreSQL storage, health checks, Docker image, accounts with required
 > 2FA (authenticator app, passkeys, recovery codes), apps with members and invitations, crash viewer with downloads,
-> admin panel, read-only API, log intake and viewer, retention. Coming: alerts, import of the old reports.
+> admin panel, read-only API, log intake and viewer, retention, alerts, import of the old reports.
 
 Licence: [AGPL-3.0](LICENSE). You may run and change it freely; if you offer a changed version to others over a
 network, you have to publish your changes.
@@ -75,6 +75,33 @@ In the web UI, an app's **Logs** page shows the newest lines first and filters b
 install, session and words in the message. "this run" opens all lines of a session in order with the line marked.
 The current filter can be downloaded as `.jsonl` or `.txt`, and owners can delete what it shows. **Log files** lists
 the files, to view or download.
+
+## Alerts
+
+On an app's settings page, owners choose **when**:
+
+- a new crash problem,
+- a crash is back in a newer version (needs function names in the stack, like `MyApp(_ZN5Mixer7processEv+0x40)`;
+  builds with addresses only change them with every build, so their crashes count as new problems),
+- more than N crashes in an hour, more than N error lines in an hour,
+- a log line contains a text.
+
+and **where**: e-mail to members of the app, and webhooks with plain JSON, Discord or Slack messages. Each rule tells
+at most once an hour (new problems: each once, at most 20 an hour). Every webhook call carries
+`X-Crashdesk-Signature: sha256=<HMAC-SHA256 of the body with the webhook's signing secret>` and is tried up to 3 times;
+failures are shown with the webhook. **Test** sends a test alert at once.
+
+Webhooks only go to public `https://` addresses, so that nobody can reach the server's own network through them.
+`ALLOW_PRIVATE_WEBHOOKS=true` allows private addresses and `http://` (e.g. a chat server next to Crashdesk).
+
+## Import from SYNTRA's old crash server
+
+```bash
+docker compose cp ./reports crashdesk:/tmp/reports     # the --folder of the old server
+docker compose exec crashdesk crashdesk import-reports /tmp/reports --app syntra
+```
+
+Every report goes through the same checks as a new one and keeps its arrival time; no alerts are sent.
 
 ## Retention
 

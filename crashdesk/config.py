@@ -19,6 +19,8 @@ class Settings:
     behind_proxy: bool = False
     # Old clients that post to /v1/crash without an app key: their reports go to the app with this slug
     legacy_crash_app: str = ""
+    # Webhooks may go to private addresses (e.g. a chat server in the same network) and over plain http
+    allow_private_webhooks: bool = False
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""
@@ -39,6 +41,7 @@ class Settings:
             public_url=os.environ.get("PUBLIC_URL", cls.public_url).rstrip("/"),
             behind_proxy=_flag("BEHIND_PROXY"),
             legacy_crash_app=os.environ.get("LEGACY_CRASH_APP", ""),
+            allow_private_webhooks=_flag("ALLOW_PRIVATE_WEBHOOKS"),
             smtp_host=os.environ.get("SMTP_HOST", ""),
             smtp_port=int(os.environ.get("SMTP_PORT", "587")),
             smtp_user=os.environ.get("SMTP_USER", ""),

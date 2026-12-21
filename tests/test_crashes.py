@@ -103,7 +103,7 @@ def test_keeps_the_first_reports_of_a_problem_and_counts_all(db: Database, app_r
     for _ in range(crashes.MAX_PER_PROBLEM + 5):
         report = crashes.check_report(json.dumps(make_report()).encode(), "SYNTRA")
         with db.sessions() as session:
-            assert crashes.store(session, app_row, report)
+            assert crashes.store(session, app_row, report) is not None
     assert count(db) == crashes.MAX_PER_PROBLEM
     with db.sessions() as session:
         assert session.scalar(select(Problem.count)) == crashes.MAX_PER_PROBLEM + 5
@@ -129,7 +129,7 @@ def test_too_many_problems_means_try_later(db: Database, app_row: App, monkeypat
     for frame in ("SYNTRA(+0x1)", "SYNTRA(+0x2)", "SYNTRA(+0x3)", "SYNTRA(+0x1)"):
         report = crashes.check_report(json.dumps(make_report(stack=[frame])).encode(), "SYNTRA")
         with db.sessions() as session:
-            results.append(crashes.store(session, app_row, report))
+            results.append(crashes.store(session, app_row, report) is not None)
     assert results == [True, True, False, True]
 
 

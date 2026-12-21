@@ -95,6 +95,8 @@ class Problem(Base):
     message: Mapped[str] = mapped_column(Text)
     # The first stack frame of the app itself: where it crashed, shown in lists
     top_frame: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    # The same crash in any version ('' when the stack has no function names), see crashes.signature
+    signature: Mapped[str] = mapped_column(String(16), default="", server_default="", index=True)
     # Every accepted report counts, even when only the first ones are kept
     count: Mapped[int] = mapped_column(BigInteger, default=0)
     first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -307,3 +309,50 @@ class AppUsage(Base):
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     bytes: Mapped[int] = mapped_column(BigInteger, default=0)
     entries: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class AlertRule(Base):
+    """When an app's owners want to hear about it. Kinds: new_problem, regression, crash_rate (more than `threshold`
+    crashes in an hour), error_rate (more than `threshold` error lines in an hour), log_match (a line contains
+    `query`)."""
+
+    __tablename__ = "alert_rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    app_id: Mapped[int] = mapped_column(ForeignKey("apps.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    threshold: Mapped[int | None] = mapped_column(Integer)
+    query: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_fired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AlertTarget(Base):
+    """Where alerts go: an e-mail to a member of the app, or a webhook (plain JSON, Discord or Slack)."""
+
+    __tablename__ = "alert_targets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    app_id: Mapped[int] = mapped_column(ForeignKey("apps.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))  # "email" or "webhook"
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    url: Mapped[str] = mapped_column(String(500), default="")
+    format: Mapped[str] = mapped_column(String(10), default="json")  # json, discord, slack
+    secret: Mapped[str] = mapped_column(String(255), default="")  # encrypted; signs webhook bodies
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str] = mapped_column(String(500), default="")
+    last_error_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[User | None] = relationship()
+
+
+class AlertCounter(Base):
+    """Crashes and error lines per app and hour, for the rate rules."""
+
+    __tablename__ = "alert_counters"
+
+    app_id: Mapped[int] = mapped_column(ForeignKey("apps.id", ondelete="CASCADE"), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10), primary_key=True)  # "crashes" or "errors"
+    hour: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    count: Mapped[int] = mapped_column(BigInteger, default=0)
