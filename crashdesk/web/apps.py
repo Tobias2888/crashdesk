@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from crashdesk.db import utcnow
+from crashdesk.logs import usage_today
 from crashdesk.manage import SLUG, new_app_key
 from crashdesk.models import App, Invite, Membership, User
 from crashdesk.security.tokens import new_token, token_hash
@@ -56,6 +57,8 @@ def settings_page(request: Request, db: Session, member: Membership, status_code
         members=members,
         invites=invites,
         crash_url=f"{request.app.state.settings.public_url}/v1/apps/{app.key}/crash",
+        base_url=f"{request.app.state.settings.public_url}/v1/apps/{app.key}",
+        usage=usage_today(db, app),
         **context,
     )
 
@@ -125,12 +128,18 @@ def change_app(
     name: Annotated[str, Form(max_length=200)],
     marker: Annotated[str, Form(max_length=200)],
     retention_days: Annotated[int, Form(ge=1, le=3650)],
+    log_min_level: Annotated[int, Form(ge=0, le=50)] = 20,
+    log_entries_per_minute: Annotated[int, Form(ge=1, le=100_000)] = 600,
+    log_megabytes_per_day: Annotated[int, Form(ge=1, le=10_000)] = 50,
 ):
     member = membership(db, session.user, slug, owner=True)
     name, marker = name.strip(), marker.strip()
     if not 1 <= len(name) <= 100 or not MARKER.fullmatch(marker):
         return settings_page(request, db, member, 400, error="Check the name and the marker.")
-    member.app.name, member.app.frame_marker, member.app.retention_days = name, marker, retention_days
+    app = member.app
+    app.name, app.frame_marker, app.retention_days = name, marker, retention_days
+    app.log_min_level, app.log_entries_per_minute = log_min_level, log_entries_per_minute
+    app.log_bytes_per_day = log_megabytes_per_day * 1_000_000
     db.commit()
     return redirect(f"/apps/{slug}/settings?done=saved")
 

@@ -73,3 +73,38 @@ def problem_download(apps: TokenApps, db: Db, slug: str, problem_id: int):
     found = find_problem(db, app, problem_id)
     name = f"{slug}-{found.version}-{found.fingerprint}.zip"
     return attachment(problem_zip(app, found, problem_reports(db, found)), "application/zip", name)
+
+
+@router.get("/apps/{slug}/logs")
+def log_lines(request: Request, apps: TokenApps, db: Db, slug: str, before: str = "") -> dict:
+    """Log lines, newest first, 100 per page; the same filters as the web page (level, range, version, session,
+    install, field=key=value, q). `next` is the `before` of the next page."""
+    from crashdesk.web.logviews import Filters, entry_json, page_of
+
+    entries, following = page_of(db, app_of(apps, slug), Filters.from_query(request), before)
+    return {"entries": [entry_json(entry) for entry in entries], "next": following or None}
+
+
+@router.get("/apps/{slug}/logfiles")
+def log_files(apps: TokenApps, db: Db, slug: str) -> list[dict]:
+    from crashdesk.models import LogFile
+
+    app = app_of(apps, slug)
+    rows = db.execute(
+        select(LogFile.id, LogFile.name, LogFile.received_at, LogFile.version, LogFile.system, LogFile.size)
+        .where(LogFile.app_id == app.id)
+        .order_by(LogFile.received_at.desc())
+        .limit(500)
+    ).all()
+    return [row._asdict() | {"received_at": row.received_at.isoformat()} for row in rows]
+
+
+@router.get("/apps/{slug}/logfiles/{file_id}")
+def log_file(apps: TokenApps, db: Db, slug: str, file_id: int):
+    from fastapi.responses import Response
+
+    from crashdesk.logs import file_text
+    from crashdesk.web.logviews import find_file
+
+    row = find_file(db, app_of(apps, slug), file_id)
+    return Response(file_text(row).encode(), media_type="text/plain; charset=utf-8")

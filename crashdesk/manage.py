@@ -140,6 +140,7 @@ def main(argv: list[str] | None = None) -> int:
     app.add_argument("--owner", required=True, help="e-mail of the owner")
     reset = commands.add_parser("reset-2fa", help="remove all second factors of a user who lost them")
     reset.add_argument("email")
+    commands.add_parser("maintenance", help="delete data past the retention now (the server does it hourly)")
     mail = commands.add_parser("send-test-mail", help="check the SMTP settings")
     mail.add_argument("to")
     options = parser.parse_args(argv)
@@ -156,6 +157,12 @@ def main(argv: list[str] | None = None) -> int:
         return create_app_command(settings, options)
     if options.command == "reset-2fa":
         return reset_2fa(settings, options)
+    if options.command == "maintenance":
+        from crashdesk import maintenance
+
+        result = maintenance.run(Database(settings.database_url).engine)
+        print("Another process is doing it right now." if result is None else f"Done: {result}")
+        return 0
     if options.command == "send-test-mail":
         return send_test_mail(settings, options)
     return 2

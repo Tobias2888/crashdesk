@@ -75,6 +75,9 @@ def db(settings: Settings) -> Iterator[Database]:
     with database.engine.begin() as connection:
         tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
         connection.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+    from crashdesk import logs
+
+    logs.forget_partitions()
     database.dispose()
 
 
@@ -85,7 +88,9 @@ def mailer(settings: Settings) -> MemoryMailer:
 
 @pytest.fixture
 def client(settings: Settings, db: Database, mailer: MemoryMailer) -> Iterator[TestClient]:
-    with TestClient(create_app(settings, mailer=mailer, mail_queue=ImmediateExecutor())) as test_client:
+    with TestClient(
+        create_app(settings, mailer=mailer, mail_queue=ImmediateExecutor(), housekeeping=False)
+    ) as test_client:
         yield test_client
 
 

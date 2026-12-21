@@ -1,15 +1,19 @@
 """Database tables. Every change needs a new Alembic migration in crashdesk/migrations/versions."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
+    PrimaryKeyConstraint,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -58,6 +62,10 @@ class App(Base):
     frame_marker: Mapped[str] = mapped_column(String(100))
     retention_days: Mapped[int] = mapped_column(Integer, default=90)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Log intake: lines below this level are dropped (10 debug, 20 info, 30 warning, 40 error)
+    log_min_level: Mapped[int] = mapped_column(SmallInteger, default=20, server_default="20")
+    log_entries_per_minute: Mapped[int] = mapped_column(Integer, default=600, server_default="600")
+    log_bytes_per_day: Mapped[int] = mapped_column(BigInteger, default=50_000_000, server_default="50000000")
 
     memberships: Mapped[list["Membership"]] = relationship(back_populates="app", cascade="all, delete-orphan")
 
@@ -246,3 +254,56 @@ class AuditEntry(Base):
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     action: Mapped[str] = mapped_column(String(50))
     details: Mapped[str] = mapped_column(Text, default="")
+
+
+class LogEntry(Base):
+    """One log line. The table is partitioned by day of arrival (see crashdesk/logs.py), so that old days can simply
+    be dropped. Created by hand in migration 0004: Alembic does not know partitions."""
+
+    __tablename__ = "log_entries"
+    __table_args__ = (
+        PrimaryKeyConstraint("id", "received_at"),
+        Index("ix_log_entries_app_received", "app_id", "received_at"),
+        Index("ix_log_entries_session", "app_id", "session", "logged_at"),
+        {"postgresql_partition_by": "RANGE (received_at)"},
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, autoincrement=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    app_id: Mapped[int] = mapped_column(ForeignKey("apps.id", ondelete="CASCADE"))
+    logged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # the app's own clock
+    level: Mapped[int] = mapped_column(SmallInteger)
+    logger: Mapped[str] = mapped_column(String(100), default="")
+    message: Mapped[str] = mapped_column(Text)
+    fields: Mapped[dict] = mapped_column(JSONB, default=dict)
+    version: Mapped[str] = mapped_column(String(32), default="")
+    system: Mapped[str] = mapped_column(String(300), default="")
+    install: Mapped[str] = mapped_column(String(64), default="")
+    session: Mapped[str] = mapped_column(String(64), default="")
+
+
+class LogFile(Base):
+    """A whole log file an app sent (e.g. when a user chose to send it). Stored compressed."""
+
+    __tablename__ = "log_files"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    app_id: Mapped[int] = mapped_column(ForeignKey("apps.id", ondelete="CASCADE"), index=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    name: Mapped[str] = mapped_column(String(100), default="")
+    version: Mapped[str] = mapped_column(String(32), default="")
+    system: Mapped[str] = mapped_column(String(300), default="")
+    install: Mapped[str] = mapped_column(String(64), default="")
+    size: Mapped[int] = mapped_column(Integer)  # uncompressed bytes
+    content: Mapped[bytes] = mapped_column(LargeBinary)  # gzip
+
+
+class AppUsage(Base):
+    """What an app sent per day, for the daily limit and the settings page."""
+
+    __tablename__ = "app_usage"
+
+    app_id: Mapped[int] = mapped_column(ForeignKey("apps.id", ondelete="CASCADE"), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    entries: Mapped[int] = mapped_column(BigInteger, default=0)

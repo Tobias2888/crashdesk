@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Run {{ session_id }} · {{ app.name }}{% endblock %}
+{% block content %}
+<p class="small"><a href="/apps/{{ app.slug }}/logs">← Logs of {{ app.name }}</a></p>
+<h1>One run</h1>
+<p class="muted small">Session <code>{{ session_id }}</code>, in the order the app wrote the lines{% if entries | length == limit %} (the first {{ limit }}){% endif %}.
+  <a href="/apps/{{ app.slug }}/logs/download?session={{ session_id | urlencode }}&range=all&format=txt">Download</a></p>
+<div class="card log">
+  {% for entry in entries %}
+  <div class="line level-{{ level_name(entry.level) }}{% if entry.id == around %} marked{% endif %}" id="line-{{ entry.id }}">
+    <span class="time">{{ entry.logged_at.strftime("%H:%M:%S.%f")[:-3] }}</span>
+    <span class="level">{{ level_name(entry.level) }}</span>
+    {% if entry.logger %}<span class="logger">{{ entry.logger }}</span>{% endif %}
+    <span class="message">{{ entry.message }}</span>
+    {% if entry.fields %}<span class="fields">{% for key, value in entry.fields.items() %}{{ key }}={{ value }} {% endfor %}</span>{% endif %}
+  </div>
+  {% else %}<p class="muted">No lines.</p>
+  {% endfor %}
+</div>
+{% endblock %}

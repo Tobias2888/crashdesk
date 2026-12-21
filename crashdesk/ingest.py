@@ -85,3 +85,81 @@ async def legacy_crash(request: Request) -> Response:
     if not slug:
         return Response(status_code=404)
     return await receive_crash(request, await run_in_threadpool(find_app_by_slug, request, slug))
+
+
+# ---- logs ----------------------------------------------------------------------------------------------------------
+
+
+async def app_for_key(request: Request, key: str) -> App | None:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", key):
+        return None
+    return await run_in_threadpool(find_app, request, key)
+
+
+@router.post("/v1/apps/{key}/logs")
+async def logs(key: str, request: Request) -> Response:
+    """A batch of log lines (JSON). 204 when stored, 429 over a limit (try again later)."""
+    from crashdesk import logs as log_intake
+
+    app = await app_for_key(request, key)
+    if app is None:
+        return Response(status_code=404)
+    body = await read_body(request, log_intake.MAX_BODY, "application/json")
+    if isinstance(body, Response):
+        return body
+    if not request.app.state.limits.log_sender.allows(str(app.id), client_address(request)):
+        return Response(status_code=429)
+    try:
+        batch = log_intake.check_batch(body)
+    except log_intake.InvalidLogs:
+        return Response(status_code=422)
+    if not request.app.state.log_budget.take(app, len(batch.entries)):
+        return Response(status_code=429, headers={"Retry-After": "60"})
+
+    def save() -> bool:
+        received = log_intake.utcnow()
+        log_intake.ensure_partition(request.app.state.db.engine, received.date())
+        with request.app.state.db.sessions() as session:
+            if not log_intake.take_bytes(session, app, len(body), len(batch.entries)):
+                return False
+            log_intake.store_batch(session, app, batch, received)
+            session.commit()
+        request.app.state.after_logs(app, batch)
+        return True
+
+    return Response(status_code=204) if await run_in_threadpool(save) else Response(status_code=429)
+
+
+@router.post("/v1/apps/{key}/logfile")
+async def logfile(key: str, request: Request, version: str = "", system: str = "", install: str = "", name: str = ""):
+    """A whole log file as text/plain (UTF-8, up to 2 MB); facts about it in the query string."""
+    from crashdesk import logs as log_intake
+
+    app = await app_for_key(request, key)
+    if app is None:
+        return Response(status_code=404)
+    body = await read_body(request, log_intake.MAX_FILE, "text/plain")
+    if isinstance(body, Response):
+        return body
+    if not request.app.state.limits.log_files.allows(str(app.id), client_address(request)):
+        return Response(status_code=429)
+    meta = {"version": version, "system": system, "install": install}
+    try:
+        for name_, pattern, limit in (("version", log_intake.VERSION, 32), ("system", None, 300),
+                                      ("install", log_intake.IDENTIFIER, 64)):  # fmt: skip
+            log_intake.optional(meta, name_, pattern, limit)
+        if len(name) > 100:
+            raise log_intake.InvalidLogs("name")
+        body.decode("utf-8")
+    except (log_intake.InvalidLogs, UnicodeDecodeError):
+        return Response(status_code=422)
+
+    def save() -> bool:
+        with request.app.state.db.sessions() as session:
+            if not log_intake.take_bytes(session, app, len(body), 0):
+                return False
+            log_intake.store_file(session, app, body, name, version, system, install)
+            session.commit()
+        return True
+
+    return Response(status_code=204) if await run_in_threadpool(save) else Response(status_code=429)

@@ -1,0 +1,5 @@
+<p class="actions">
+  {% for path, label in [("", "Crashes"), ("/logs", "Logs"), ("/logfiles", "Log files"), ("/settings", "Settings")] %}
+    {% if tab == label %}<strong>{{ label }}</strong>{% else %}<a href="/apps/{{ app.slug }}{{ path }}">{{ label }}</a>{% endif %}
+  {% endfor %}
+</p>
