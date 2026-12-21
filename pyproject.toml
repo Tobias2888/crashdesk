@@ -1,6 +1,6 @@
 [project]
 name = "crashdesk"
-version = "1.0.0"
+version = "1.1.0"
 description = "Self-hosted server for crash reports and logs of many apps, with accounts, 2FA and a web UI"
 readme = "README.md"
 license = "AGPL-3.0-only"
