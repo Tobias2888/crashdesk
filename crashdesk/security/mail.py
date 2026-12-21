@@ -31,6 +31,15 @@ class Mailer:
         if not self.is_configured:
             log.warning("SMTP is not set up; mail to %s not sent: %s", mail.to, mail.subject)
             return False
+        error = self.deliver(mail)
+        if error is not None:
+            log.error("Mail to %s could not be sent: %s", mail.to, error)
+        return error is None
+
+    def deliver(self, mail: Mail) -> str | None:
+        """Sends now; the reason it failed, or None."""
+        if not self.is_configured:
+            return "SMTP is not set up: set SMTP_HOST and SMTP_FROM (and SMTP_USER, SMTP_PASSWORD)"
         message = EmailMessage()
         message["From"] = self.settings.smtp_from
         message["To"] = mail.to
@@ -45,10 +54,11 @@ class Mailer:
                 if self.settings.smtp_user:
                     smtp.login(self.settings.smtp_user, self.settings.smtp_password)
                 smtp.send_message(message)
-            return True
+            return None
+        except smtplib.SMTPAuthenticationError:
+            return "The SMTP server refused the login: check SMTP_USER and SMTP_PASSWORD (for Proton: an SMTP token)"
         except (OSError, smtplib.SMTPException) as error:
-            log.error("Mail to %s could not be sent: %s", mail.to, error)
-            return False
+            return f"{type(error).__name__}: {error}"
 
 
 class MemoryMailer(Mailer):
@@ -63,5 +73,8 @@ class MemoryMailer(Mailer):
         return True
 
     def send(self, mail: Mail) -> bool:
+        return self.deliver(mail) is None
+
+    def deliver(self, mail: Mail) -> str | None:
         self.outbox.append(mail)
-        return True
+        return None

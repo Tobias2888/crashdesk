@@ -11,6 +11,7 @@ from crashdesk import server_settings
 from crashdesk.db import utcnow
 from crashdesk.manage import reset_second_factors
 from crashdesk.models import AuditEntry, Invite, Membership, Passkey, User, WebSession
+from crashdesk.security.mail import Mail
 from crashdesk.security.tokens import new_token, token_hash
 from crashdesk.web.apps import INVITE_TIME
 from crashdesk.web.auth import send_reset
@@ -61,6 +62,10 @@ def two_factor_kind(user: User, passkeys: int) -> str:
 
 @router.get("")
 def users(request: Request, db: Db, session: AdminSession, q: str = "", page: int = 0, done: str = ""):
+    return users_page(request, db, q=q, page=page, done=done)
+
+
+def users_page(request: Request, db: Session, q: str = "", page: int = 0, done: str = "", **extra):
     page = max(0, min(page, 10000))
     apps = select(func.count()).where(Membership.user_id == User.id).scalar_subquery()
     passkeys = select(func.count()).where(Passkey.user_id == User.id).scalar_subquery()
@@ -82,7 +87,10 @@ def users(request: Request, db: Db, session: AdminSession, q: str = "", page: in
         pages=(total + PAGE - 1) // PAGE,
         registration=server_settings.get(db, "registration"),
         registration_message=server_settings.get(db, "registration_message"),
+        smtp=request.app.state.settings,
+        mail_ready=request.app.state.mailer.is_configured,
         done=done,
+        **extra,
     )
 
 
@@ -215,3 +223,26 @@ def audit_log(request: Request, db: Db, session: AdminSession, q: str = "", page
     emails = {row.id: row.email for row in found}
     return render(request, "admin/audit.html", entries=entries, emails=emails, total=total, q=q, page=page,
                   pages=(total + PAGE - 1) // PAGE)  # fmt: skip
+
+
+@router.post("/test-mail", dependencies=[Csrf])
+def test_mail(request: Request, db: Db, session: AdminSession, to: Annotated[str, Form(max_length=254)] = ""):
+    """Sends a mail right away and shows what went wrong, to check the SMTP settings."""
+    to = to.strip() or session.user.email
+    if "@" not in to or any(character.isspace() for character in to):
+        return users_page(request, db, mail_error="That is not an e-mail address.")
+    if not request.app.state.limits.invites.allows(f"test-mail {session.user_id}"):
+        return users_page(request, db, mail_error="Too many test mails. Try again later.")
+    error = request.app.state.mailer.deliver(
+        Mail(
+            to=to,
+            subject="Crashdesk test mail",
+            text=f"E-mail from Crashdesk at {request.app.state.settings.public_url} works.\n\n"
+            f"Sent by {session.user.email} from the admin panel.\n",
+        )
+    )
+    audit(db, "test mail sent" if error is None else "test mail failed", None, actor=session.user, details=to)
+    db.commit()
+    if error is not None:
+        return users_page(request, db, mail_error=error)
+    return users_page(request, db, mail_sent=to)

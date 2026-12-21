@@ -220,3 +220,23 @@ def test_admin_search(client: TestClient, browser: Browser, make_user, clock: Cl
     page = browser.get("/admin?q=USER@").text
     assert "user@example.org" in page and "admin@example.org</td>" not in page
     assert "Users (0)" in browser.get("/admin?q=%25").text  # % is searched as text
+
+
+def test_admins_send_a_test_mail(client: TestClient, browser: Browser, make_user, clock: Clock, db, mailer) -> None:
+    _, other = admin_and_user(client, browser, make_user, clock, db)
+    page = browser.post("/admin/test-mail", {"to": "me@example.org"}).text
+    assert "Test mail sent to me@example.org" in page
+    assert mailer.outbox[-1].to == "me@example.org" and mailer.outbox[-1].subject == "Crashdesk test mail"
+    assert "could not be sent" in browser.post("/admin/test-mail", {"to": "not an address"}).text
+    assert other.post("/admin/test-mail", {"to": "me@example.org"}).status_code == 404
+
+
+def test_a_failing_smtp_server_is_explained(settings) -> None:
+    from crashdesk.config import Settings
+    from crashdesk.security.mail import Mail, Mailer
+
+    unset = Mailer(settings)
+    assert "not set up" in unset.deliver(Mail("a@example.org", "s", "t"))
+    nowhere = Settings(**(settings.__dict__ | {"smtp_host": "127.0.0.1", "smtp_port": 1, "smtp_from": "c@example.org"}))
+    error = Mailer(nowhere).deliver(Mail("a@example.org", "s", "t"))
+    assert error is not None and "refused" in error.lower()

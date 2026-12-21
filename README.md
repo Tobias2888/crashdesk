@@ -76,7 +76,9 @@ curl -H "Authorization: Bearer cd_..." https://crashes.example.org/api/v1/apps
 
 ## E-mail
 
-`crashdesk send-test-mail you@example.org` checks the SMTP settings. Without SMTP, mails are only logged.
+The admin panel shows the SMTP settings in use (never the password) and has a **Send test mail** button that sends
+right away and shows why it failed, if it does. `crashdesk send-test-mail you@example.org` does the same on the
+command line. Without SMTP, mails are only logged.
 
 ## Health checks
 
