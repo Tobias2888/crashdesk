@@ -120,7 +120,8 @@ downloaded: one report as `.json`, a problem with all its reports as `.zip`. Own
 
 For admins (`/admin`): list and search users (created, last login, second step, number of apps), lock and unlock
 accounts (locking ends their sessions and stops their API tokens), send a password reset link (admins never see or set
-passwords), reset someone's second step, make or remove admins, invite people to create an account, and set
+passwords), reset someone's second step, make or remove admins, **delete accounts for good** (typing the address to
+confirm; apps they own alone are deleted only if chosen), invite people to create an account, and set
 registration to open, paused (with a message) or closed. Every change needs a fresh confirmation and is written to the
 audit log, which the panel shows.
 

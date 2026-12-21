@@ -4,7 +4,7 @@ import re
 import zipfile
 
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from crashdesk.db import Database
 from crashdesk.models import App, AuditEntry, User, WebSession
@@ -243,3 +243,76 @@ def test_a_failing_smtp_server_is_explained(settings) -> None:
     nowhere = Settings(**(settings.__dict__ | {"smtp_host": "127.0.0.1", "smtp_port": 1, "smtp_from": "c@example.org"}))
     error = Mailer(nowhere).deliver(Mail("a@example.org", "s", "t"))
     assert error is not None and "refused" in error.lower()
+
+
+# ---- deleting accounts -----------------------------------------------------------------------------------------------
+
+
+def test_deleting_an_account(
+    client: TestClient, browser: Browser, make_user, clock: Clock, db, mailer: MemoryMailer
+) -> None:
+    from crashdesk.models import ApiToken, Membership, Passkey, RecoveryCode
+
+    secret, other = admin_and_user(client, browser, make_user, clock, db)
+    # The user owns one app alone and is a member of the admin's app
+    other.post("/apps", {"name": "Solo", "slug": "solo", "marker": "Solo"})
+    browser.post("/apps", {"name": "Shared", "slug": "shared", "marker": "Shared"})
+    browser.post("/apps/shared/invites", {"email": "user@example.org", "role": "member"})
+    other.post(link_in(mailer, "invite"))
+    with db.sessions() as session:
+        solo_key = session.scalar(select(App.key).where(App.slug == "solo"))
+        solo_id = session.scalar(select(App.id).where(App.slug == "solo"))
+    new_token(other, [solo_id])
+    target = user_id(db, "user@example.org")
+
+    page = browser.get(f"/admin/users/{target}/delete").text
+    assert "only owner of <strong>Solo</strong>" in page and "Shared (member)" in page
+    # Typed address and the apps they own alone are both needed
+    assert browser.post(f"/admin/users/{target}/delete", {"confirm": "someone@else"}).status_code == 400
+    refused = browser.post(f"/admin/users/{target}/delete", {"confirm": "user@example.org"})
+    assert refused.status_code == 400 and "give them another owner" in refused.text
+    done = browser.post(f"/admin/users/{target}/delete", {"confirm": "USER@example.org", "with_apps": "true"})
+    assert done.headers["location"] == "/admin?done=user-deleted"
+
+    with db.sessions() as session:
+        assert session.get(User, target) is None
+        assert session.scalar(select(App).where(App.slug == "solo")) is None
+        assert session.scalar(select(App).where(App.slug == "shared")) is not None
+        for table in (Membership, Passkey, RecoveryCode, ApiToken, WebSession):
+            assert session.scalar(select(func.count()).select_from(table).where(table.user_id == target)) == 0
+        entry = session.scalar(select(AuditEntry).where(AuditEntry.action == "account deleted"))
+        assert entry.details == "user@example.org"
+    assert other.get("/apps").headers["location"].startswith("/login")
+    assert other.post("/login", {"email": "user@example.org", "password": PASSWORD}).status_code == 400
+    # The app key of the deleted app no longer takes crashes
+    assert send(client, solo_key) == 404
+    assert "user@example.org" not in browser.get("/admin").text
+
+
+def test_apps_with_another_owner_stay(
+    client: TestClient, browser: Browser, make_user, clock: Clock, db, mailer
+) -> None:
+    _, other = admin_and_user(client, browser, make_user, clock, db)
+    other.post("/apps", {"name": "Team", "slug": "team", "marker": "Team"})
+    other.post("/apps/team/invites", {"email": "admin@example.org", "role": "owner"})
+    browser.post(link_in(mailer, "invite"))
+    target = user_id(db, "user@example.org")
+    assert "only owner" not in browser.get(f"/admin/users/{target}/delete").text
+    assert browser.post(f"/admin/users/{target}/delete", {"confirm": "user@example.org"}).status_code == 303
+    assert browser.get("/apps/team/settings").status_code == 200
+
+
+def test_deleting_is_guarded(client: TestClient, browser: Browser, make_user, clock: Clock, db) -> None:
+    secret, other = admin_and_user(client, browser, make_user, clock, db)
+    me = user_id(db, "admin@example.org")
+    assert browser.get(f"/admin/users/{me}/delete").headers["location"] == "/admin?done=not-yourself"
+    assert browser.post(f"/admin/users/{me}/delete", {"confirm": "admin@example.org"}).headers["location"] == (
+        "/admin?done=not-yourself"
+    )
+    target = user_id(db, "user@example.org")
+    assert other.get(f"/admin/users/{me}/delete").status_code == 404  # not an admin
+    unconfirm(db)
+    response = browser.post(f"/admin/users/{target}/delete", {"confirm": "user@example.org"})
+    assert response.headers["location"].startswith("/account/confirm")
+    with db.sessions() as session:
+        assert session.get(User, target) is not None

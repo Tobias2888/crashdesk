@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from crashdesk import server_settings
 from crashdesk.db import utcnow
 from crashdesk.manage import reset_second_factors
-from crashdesk.models import AuditEntry, Invite, Membership, Passkey, User, WebSession
+from crashdesk.models import App, AuditEntry, Invite, Membership, Passkey, User, WebSession
 from crashdesk.security.mail import Mail
 from crashdesk.security.tokens import new_token, token_hash
 from crashdesk.web.apps import INVITE_TIME
@@ -250,3 +250,65 @@ def test_mail(request: Request, db: Db, session: AdminSession, to: Annotated[str
     if error is not None:
         return users_page(request, db, mail_error=error)
     return users_page(request, db, mail_sent=to)
+
+
+def sole_owned_apps(db: Session, user: User) -> list[App]:
+    """Apps where this user is the only owner: they would have no owner left."""
+    others = (
+        select(Membership.app_id).where(Membership.role == "owner", Membership.user_id != user.id).scalar_subquery()
+    )
+    return list(
+        db.scalars(
+            select(App)
+            .join(Membership)
+            .where(Membership.user_id == user.id, Membership.role == "owner", App.id.not_in(others))
+            .order_by(App.name)
+        )
+    )
+
+
+def delete_page(request: Request, db: Session, user: User, status_code: int = 200, **context):
+    memberships = db.scalars(select(Membership).where(Membership.user_id == user.id)).all()
+    return render(request, "admin/delete_user.html", status_code=status_code, account=user,
+                  sole=sole_owned_apps(db, user), memberships=memberships, **context)  # fmt: skip
+
+
+@router.get("/users/{user_id}/delete")
+def delete_user_page(request: Request, db: Db, session: AdminSession, user_id: int):
+    user = target(db, user_id)
+    if user.id == session.user_id:
+        return redirect("/admin?done=not-yourself")
+    return delete_page(request, db, user)
+
+
+@router.post("/users/{user_id}/delete", dependencies=[Csrf])
+def delete_user(
+    request: Request,
+    db: Db,
+    session: Change,
+    user_id: int,
+    confirm: Annotated[str, Form(max_length=254)] = "",
+    with_apps: Annotated[bool, Form()] = False,
+):
+    """Deletes the account and everything that is only its own: sessions, second factors, API tokens, memberships,
+    alert e-mails. The audit log keeps its entries (the person's name in them is cleared)."""
+    user = target(db, user_id)
+    if user.id == session.user_id:
+        return redirect("/admin?done=not-yourself")
+    if user.is_admin and other_unlocked_admins(db, user) == 0:
+        return redirect("/admin?done=last-admin")
+    if confirm.strip().lower() != user.email:
+        return delete_page(request, db, user, 400, error="Type the e-mail address of the account to delete it.")
+    sole = sole_owned_apps(db, user)
+    if sole and not with_apps:
+        choose = "Choose to delete the apps they own alone too, or give them another owner first."
+        return delete_page(request, db, user, 400, error=choose)
+    email = user.email
+    for app in sole:
+        audit(db, "app deleted", None, actor=session.user, details=f"{app.slug} (with the account {email})")
+        db.delete(app)
+    audit(db, "account deleted", None, actor=session.user, details=email)
+    db.flush()
+    db.execute(delete(User).where(User.id == user.id))  # the database removes what belongs to it
+    db.commit()
+    return redirect("/admin?done=user-deleted")
