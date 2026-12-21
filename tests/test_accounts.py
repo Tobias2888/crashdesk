@@ -317,7 +317,7 @@ def test_sessions_list_and_end(browser: Browser, make_user, clock: Clock, db) ->
     other.login("person@example.org", PASSWORD, secret, clock.tick())
     page = browser.get("/account").text
     assert page.count('<span class="tag">this one</span>') == 1
-    assert "testclient" in page or "unknown" in page
+    assert "unknown browser" in page  # the test client sends no known browser
     browser.post("/account/sessions/end-others")
     assert other.get("/apps").headers["location"].startswith("/login")
     assert browser.get("/apps").status_code == 200
@@ -344,3 +344,34 @@ def test_every_page_renders(browser: Browser, make_user, clock: Clock, db, maile
     assert "Set a new password" in browser.get(link_in(mailer, "reset")).text
     assert browser.get("/nothing-here").status_code == 404
     assert "Not found" in browser.get("/nothing-here").text
+
+
+def test_adding_a_factor_to_a_secured_account_needs_confirmation(browser: Browser, make_user, clock, db) -> None:
+    make_user()
+    browser.login("person@example.org", PASSWORD)
+    browser.add_passkey(SoftPasskey())
+    with db.sessions() as session:
+        for row in session.scalars(select(WebSession)):
+            row.confirmed_at = None
+        session.commit()
+    assert browser.get("/account/totp").headers["location"].startswith("/account/confirm")
+    assert browser.post("/account/totp", {"code": "123456"}).headers["location"].startswith("/account/confirm")
+
+
+@pytest.mark.parametrize(
+    ("agent", "name"),
+    [
+        ("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0", "Firefox on Windows"),
+        (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 Version/18.1 Safari/605.1.15",
+            "Safari on macOS",
+        ),
+        ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36 Edg/131.0", "Edge on Linux"),
+        ("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36", "Chrome on Android"),
+        ("", "unknown browser"),
+    ],
+)
+def test_browser_names(agent: str, name: str) -> None:
+    from crashdesk.web.core import browser_name
+
+    assert browser_name(agent) == name

@@ -86,7 +86,7 @@
     <tr><th>Browser</th><th>Network</th><th>Started</th><th>Last active</th><th></th></tr>
     {% for other in sessions %}
     <tr>
-      <td class="small">{{ other.user_agent[:80] or "unknown" }}</td>
+      <td class="small" title="{{ other.user_agent }}">{{ other.user_agent | browser }}</td>
       <td class="small">{{ other.network or "unknown" }}</td>
       <td class="small">{{ other.created_at | when }}</td>
       <td class="small">{{ other.last_seen_at | when }}</td>

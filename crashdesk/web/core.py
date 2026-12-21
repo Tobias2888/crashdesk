@@ -36,6 +36,22 @@ def when(value: datetime | None) -> str:
 templates.env.filters["when"] = when
 
 
+def browser_name(user_agent: str) -> str:
+    """'Firefox on Windows' instead of the whole user-agent text."""
+    browsers = (("Edg/", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"),
+                ("Safari/", "Safari"), ("curl/", "curl"))  # fmt: skip
+    systems = (("Android", "Android"), ("iPhone", "iPhone"), ("iPad", "iPad"), ("Windows", "Windows"),
+               ("Mac OS X", "macOS"), ("Linux", "Linux"))  # fmt: skip
+    browser = next((name for mark, name in browsers if mark in user_agent), "")
+    system = next((name for mark, name in systems if mark in user_agent), "")
+    if browser and system:
+        return f"{browser} on {system}"
+    return browser or system or "unknown browser"
+
+
+templates.env.filters["browser"] = browser_name
+
+
 class Redirect(Exception):
     def __init__(self, url: str):
         self.url = url

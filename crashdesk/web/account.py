@@ -185,8 +185,8 @@ def regenerate_codes(request: Request, db: Db, session: FullSession):
 @router.get("/totp")
 def totp_page(request: Request, db: Db, session: SetupSession, new: bool = False):
     user = session.user
-    if session.stage == "full" and user.totp_enabled_at is not None:
-        require_confirmation(request, session)  # replacing an active authenticator
+    if session.stage == "full":
+        require_confirmation(request, session)  # adding or replacing a factor on a secured account
     if user.totp_pending is None or new:
         user.totp_pending = keys(request).encrypt(totp.new_secret())
         db.commit()
@@ -199,7 +199,7 @@ def totp_page(request: Request, db: Db, session: SetupSession, new: bool = False
 def totp_enable(request: Request, db: Db, session: SetupSession, code: Annotated[str, Form(max_length=20)]):
     user = session.user
     replacing = user.totp_enabled_at is not None
-    if session.stage == "full" and replacing:
+    if session.stage == "full":
         require_confirmation(request, session)
     secret = keys(request).decrypt(user.totp_pending) if user.totp_pending else None
     step = totp.matching_step(secret, code, None) if secret else None
