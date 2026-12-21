@@ -85,6 +85,8 @@ class Problem(Base):
     fingerprint: Mapped[str] = mapped_column(String(16))
     reason: Mapped[str] = mapped_column(String(16))
     message: Mapped[str] = mapped_column(Text)
+    # The first stack frame of the app itself: where it crashed, shown in lists
+    top_frame: Mapped[str] = mapped_column(String(300), default="", server_default="")
     # Every accepted report counts, even when only the first ones are kept
     count: Mapped[int] = mapped_column(BigInteger, default=0)
     first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

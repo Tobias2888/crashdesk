@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}{{ app.name }}{% endblock %}
+{% block content %}
+<h1>{{ app.name }}</h1>
+<p class="actions"><strong>Crashes</strong> <a href="/apps/{{ app.slug }}/settings">Settings</a></p>
+<form class="actions" method="get" action="/apps/{{ app.slug }}">
+  <select class="inline" name="version" aria-label="Version">
+    <option value="">All versions</option>
+    {% for name, count in versions %}<option value="{{ name }}" {% if name == version %}selected{% endif %}>{{ name }} ({{ count }})</option>{% endfor %}
+  </select>
+  <select class="inline" name="sort" aria-label="Sort">
+    <option value="count" {% if sort == "count" %}selected{% endif %}>Most frequent</option>
+    <option value="last" {% if sort == "last" %}selected{% endif %}>Last seen</option>
+    <option value="first" {% if sort == "first" %}selected{% endif %}>Newest problems</option>
+  </select>
+  <button class="secondary">Show</button>
+</form>
+{% if problems %}
+<div class="card">
+  <table>
+    <tr><th>Crashes</th><th>Version</th><th>Reason</th><th>Where</th><th>Last seen</th></tr>
+    {% for problem in problems %}
+    <tr>
+      <td><strong>{{ problem.count }}</strong></td>
+      <td>{{ problem.version }}</td>
+      <td><code>{{ problem.reason }}</code></td>
+      <td><a href="/apps/{{ app.slug }}/problems/{{ problem.id }}"><code>{{ problem.top_frame or "(no frame)" }}</code></a>
+        {% if problem.message %}<div class="small muted">{{ problem.message[:140] }}</div>{% endif %}</td>
+      <td class="small">{{ problem.last_seen | when }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% if pages > 1 %}
+<p class="actions">
+  {% if page > 0 %}<a href="?version={{ version | urlencode }}&sort={{ sort }}&page={{ page - 1 }}">Newer page</a>{% endif %}
+  <span class="muted small">Page {{ page + 1 }} of {{ pages }} ({{ total }} problems)</span>
+  {% if page + 1 < pages %}<a href="?version={{ version | urlencode }}&sort={{ sort }}&page={{ page + 1 }}">Next page</a>{% endif %}
+</p>
+{% endif %}
+{% else %}
+<div class="card">
+  <p>No crashes{% if version %} in {{ version }}{% endif %}. </p>
+  <p class="small muted">The app sends them to the address on the <a href="/apps/{{ app.slug }}/settings">settings page</a>.</p>
+</div>
+{% endif %}
+{% endblock %}

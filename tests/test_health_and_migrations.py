@@ -41,3 +41,32 @@ def test_migrations_go_down_and_up_again(database_url: str) -> None:
         with admin.connect() as connection:
             connection.execute(text("DROP DATABASE IF EXISTS crashdesk_migrations WITH (FORCE)"))
         admin.dispose()
+
+
+def test_problems_from_before_get_their_top_frame(database_url: str) -> None:
+    admin = create_engine(database_url, isolation_level="AUTOCOMMIT")
+    with admin.connect() as connection:
+        connection.execute(text("DROP DATABASE IF EXISTS crashdesk_backfill"))
+        connection.execute(text("CREATE DATABASE crashdesk_backfill"))
+    url = database_url.rsplit("/", 1)[0] + "/crashdesk_backfill"
+    try:
+        migrate.upgrade(url, "0002")
+        engine = create_engine(url)
+        with engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO apps (id, name, slug, key, frame_marker, retention_days, created_at) "
+                "VALUES (1, 'S', 's', 'k', 'SYNTRA', 90, now());"
+                "INSERT INTO problems (id, app_id, version, fingerprint, reason, message, count, first_seen, "
+                "last_seen) VALUES (1, 1, '0.1.0', 'f', 'SIGSEGV', '', 1, now(), now());"
+                "INSERT INTO crash_reports (app_id, problem_id, report_id, version, system, seconds, reason, message, "
+                "stack, received_at) VALUES (1, 1, gen_random_uuid(), '0.1.0', 'Linux', 1, 'SIGSEGV', '', "
+                "'[\"libc(+0x1)\", \"syntra(+0x2)\"]', now())"
+            ))  # fmt: skip
+        migrate.upgrade(url)
+        with engine.connect() as connection:
+            assert connection.execute(text("SELECT top_frame FROM problems")).scalar() == "syntra(+0x2)"
+        engine.dispose()
+    finally:
+        with admin.connect() as connection:
+            connection.execute(text("DROP DATABASE IF EXISTS crashdesk_backfill WITH (FORCE)"))
+        admin.dispose()

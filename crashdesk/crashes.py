@@ -101,6 +101,11 @@ def fingerprint(report: Report, frame_marker: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()[:16]
 
 
+def top_frame(report: Report, frame_marker: str) -> str:
+    marker = frame_marker.lower()
+    return next((frame for frame in report.stack if marker in frame.lower()), report.stack[0])
+
+
 def store(session: Session, app: App, report: Report) -> bool:
     """False if the app has too many problems already (the caller answers 503, so the app tries again later)."""
     key = fingerprint(report, app.frame_marker)
@@ -126,6 +131,7 @@ def store(session: Session, app: App, report: Report) -> bool:
             fingerprint=key,
             reason=report.reason,
             message=report.message,
+            top_frame=top_frame(report, app.frame_marker),
             count=1,
             first_seen=now,
             last_seen=now,

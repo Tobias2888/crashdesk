@@ -1,0 +1,217 @@
+"""Admin panel: users (lock, password reset link, 2FA reset, admin role), registration and the audit log.
+Every change needs a fresh confirmation and is written to the audit log."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from sqlalchemy import delete, func, or_, select
+from sqlalchemy.orm import Session
+
+from crashdesk import server_settings
+from crashdesk.db import utcnow
+from crashdesk.manage import reset_second_factors
+from crashdesk.models import AuditEntry, Invite, Membership, Passkey, User, WebSession
+from crashdesk.security.tokens import new_token, token_hash
+from crashdesk.web.apps import INVITE_TIME
+from crashdesk.web.auth import send_reset
+from crashdesk.web.core import (
+    Db,
+    FullSession,
+    audit,
+    check_csrf,
+    find_user,
+    redirect,
+    render,
+    require_confirmation,
+    send_mail,
+)
+
+PAGE = 50
+
+router = APIRouter(prefix="/admin")
+
+
+def admin_session(session: FullSession) -> FullSession:
+    if not session.user.is_admin:
+        raise HTTPException(404)  # the panel does not exist for others
+    return session
+
+
+AdminSession = Annotated[FullSession, Depends(admin_session)]
+
+
+def confirmed(request: Request, session: AdminSession) -> AdminSession:
+    require_confirmation(request, session)
+    return session
+
+
+# For changes: CSRF, admin, fresh confirmation
+Change = Annotated[FullSession, Depends(confirmed)]
+Csrf = Depends(check_csrf)
+
+
+def two_factor_kind(user: User, passkeys: int) -> str:
+    kinds = []
+    if user.totp_enabled_at is not None:
+        kinds.append("app")
+    if passkeys:
+        kinds.append(f"{passkeys} passkey{'s' if passkeys > 1 else ''}")
+    return ", ".join(kinds) or "not set up"
+
+
+@router.get("")
+def users(request: Request, db: Db, session: AdminSession, q: str = "", page: int = 0, done: str = ""):
+    page = max(0, min(page, 10000))
+    apps = select(func.count()).where(Membership.user_id == User.id).scalar_subquery()
+    passkeys = select(func.count()).where(Passkey.user_id == User.id).scalar_subquery()
+    query = select(User, apps, passkeys)
+    if q.strip():
+        query = query.where(User.email.contains(q.strip().lower(), autoescape=True))
+    total = db.scalar(select(func.count()).select_from(query.subquery()))
+    rows = db.execute(query.order_by(User.created_at.desc(), User.id).limit(PAGE).offset(page * PAGE)).all()
+    people = [
+        {"user": user, "apps": app_count, "second": two_factor_kind(user, keys)} for user, app_count, keys in rows
+    ]
+    return render(
+        request,
+        "admin/users.html",
+        people=people,
+        total=total,
+        q=q,
+        page=page,
+        pages=(total + PAGE - 1) // PAGE,
+        registration=server_settings.get(db, "registration"),
+        registration_message=server_settings.get(db, "registration_message"),
+        done=done,
+    )
+
+
+def target(db: Session, user_id: int) -> User:
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(404)
+    return user
+
+
+def other_unlocked_admins(db: Session, user: User) -> int:
+    return db.scalar(
+        select(func.count()).select_from(User).where(User.is_admin, User.is_locked.is_(False), User.id != user.id)
+    )
+
+
+@router.post("/users/{user_id}/lock", dependencies=[Csrf])
+def lock(request: Request, db: Db, session: Change, user_id: int):
+    user = target(db, user_id)
+    if user.id == session.user_id:
+        return redirect("/admin?done=not-yourself")
+    if user.is_admin and other_unlocked_admins(db, user) == 0:
+        return redirect("/admin?done=last-admin")
+    user.is_locked = True
+    db.execute(delete(WebSession).where(WebSession.user_id == user.id))
+    audit(db, "account locked", user, actor=session.user)
+    db.commit()
+    return redirect("/admin?done=locked")
+
+
+@router.post("/users/{user_id}/unlock", dependencies=[Csrf])
+def unlock(db: Db, session: Change, user_id: int):
+    user = target(db, user_id)
+    user.is_locked = False
+    audit(db, "account unlocked", user, actor=session.user)
+    db.commit()
+    return redirect("/admin?done=unlocked")
+
+
+@router.post("/users/{user_id}/reset-password", dependencies=[Csrf])
+def reset_password(request: Request, db: Db, session: Change, user_id: int):
+    """Sends the user a link: admins never see or set passwords."""
+    user = target(db, user_id)
+    audit(db, "password reset link sent", user, actor=session.user)
+    send_reset(request, db, user, by_admin=True)
+    return redirect("/admin?done=reset-sent")
+
+
+@router.post("/users/{user_id}/reset-2fa", dependencies=[Csrf])
+def reset_2fa(request: Request, db: Db, session: Change, user_id: int):
+    user = target(db, user_id)
+    if user.id == session.user_id:
+        return redirect("/admin?done=not-yourself")
+    reset_second_factors(db, user)
+    audit(db, "2FA reset", user, actor=session.user)
+    db.commit()
+    send_mail(
+        request,
+        user.email,
+        "Crashdesk: your second login step was reset",
+        "The server's admin removed your authenticator app, passkeys and recovery codes, as you asked. "
+        "Set up a new second step at your next login.\n\nIf you did not ask for this, tell the admin right away.\n",
+    )
+    return redirect("/admin?done=2fa-reset")
+
+
+@router.post("/users/{user_id}/admin", dependencies=[Csrf])
+def set_admin(db: Db, session: Change, user_id: int, admin: Annotated[bool, Form()]):
+    user = target(db, user_id)
+    if not admin and user.id == session.user_id:
+        return redirect("/admin?done=not-yourself")
+    user.is_admin = admin
+    audit(db, "made admin" if admin else "admin role removed", user, actor=session.user)
+    db.commit()
+    return redirect("/admin?done=saved")
+
+
+@router.post("/registration", dependencies=[Csrf])
+def registration(
+    db: Db,
+    session: Change,
+    mode: Annotated[str, Form()],
+    message: Annotated[str, Form(max_length=500)] = "",
+):
+    if mode not in server_settings.REGISTRATION_MODES:
+        raise HTTPException(400)
+    server_settings.put(db, "registration", mode)
+    server_settings.put(db, "registration_message", message.strip())
+    audit(db, "registration " + mode, None, actor=session.user, details=message.strip())
+    db.commit()
+    return redirect("/admin?done=saved")
+
+
+@router.post("/invite", dependencies=[Csrf])
+def invite(request: Request, db: Db, session: Change, email: Annotated[str, Form(max_length=254)]):
+    """An account invitation (without an app), the way in while registration is closed."""
+    email = email.strip().lower()
+    if "@" not in email or any(character.isspace() for character in email):
+        return redirect("/admin?done=bad-email")
+    if find_user(db, email) is not None:
+        return redirect("/admin?done=exists")
+    token = new_token()
+    db.add(Invite(token_hash=token_hash(token), email=email, invited_by=session.user_id,
+                  expires_at=utcnow() + INVITE_TIME))  # fmt: skip
+    audit(db, "invited to the server", None, actor=session.user, details=email)
+    db.commit()
+    send_mail(
+        request,
+        email,
+        "Crashdesk: invitation",
+        f"{session.user.email} invites you to create an account on Crashdesk.\n\n"
+        f"Accept within 7 days: {request.app.state.settings.public_url}/invite/{token}\n",
+    )
+    return redirect("/admin?done=invited")
+
+
+@router.get("/audit")
+def audit_log(request: Request, db: Db, session: AdminSession, q: str = "", page: int = 0):
+    page = max(0, min(page, 10000))
+    query = select(AuditEntry)
+    if q.strip():
+        people = select(User.id).where(User.email.contains(q.strip().lower(), autoescape=True))
+        query = query.where(or_(AuditEntry.user_id.in_(people), AuditEntry.actor_id.in_(people)))
+    total = db.scalar(select(func.count()).select_from(query.subquery()))
+    entries = db.scalars(
+        query.order_by(AuditEntry.at.desc(), AuditEntry.id.desc()).limit(PAGE).offset(page * PAGE)
+    ).all()
+    ids = {entry.user_id for entry in entries} | {entry.actor_id for entry in entries}
+    found = db.execute(select(User.id, User.email).where(User.id.in_(ids - {None}))).all() if ids else []
+    emails = {row.id: row.email for row in found}
+    return render(request, "admin/audit.html", entries=entries, emails=emails, total=total, q=q, page=page,
+                  pages=(total + PAGE - 1) // PAGE)  # fmt: skip

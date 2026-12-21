@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Audit log{% endblock %}
+{% block content %}
+<h1>Admin</h1>
+<p class="actions"><a href="/admin">Users</a> <strong>Audit log</strong></p>
+<form class="actions" method="get" action="/admin/audit">
+  <input class="inline" type="text" name="q" value="{{ q }}" placeholder="E-mail of a person" aria-label="E-mail">
+  <button class="secondary">Filter</button>
+</form>
+<div class="card">
+  <table>
+    <tr><th>When</th><th>Who did it</th><th>What</th><th>Account</th><th>Details</th></tr>
+    {% for entry in entries %}
+    <tr>
+      <td class="small">{{ entry.at | when }}</td>
+      <td class="small">{{ emails.get(entry.actor_id, "–") }}</td>
+      <td>{{ entry.action }}</td>
+      <td class="small">{{ emails.get(entry.user_id, "–") }}</td>
+      <td class="small">{{ entry.details }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="muted">Nothing yet.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% if pages > 1 %}
+<p class="actions">
+  {% if page > 0 %}<a href="?q={{ q | urlencode }}&page={{ page - 1 }}">Newer</a>{% endif %}
+  <span class="muted small">Page {{ page + 1 }} of {{ pages }}</span>
+  {% if page + 1 < pages %}<a href="?q={{ q | urlencode }}&page={{ page + 1 }}">Older</a>{% endif %}
+</p>
+{% endif %}
+{% endblock %}
