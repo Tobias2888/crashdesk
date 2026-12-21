@@ -3,9 +3,7 @@
 Self-hosted server that collects crash reports and logs of many apps. People get accounts with required two-factor
 login, create apps, and look at, search and download what their apps sent in a web UI.
 
-> Work in progress. Done: crash intake, PostgreSQL storage, health checks, Docker image, accounts with required
-> 2FA (authenticator app, passkeys, recovery codes), apps with members and invitations, crash viewer with downloads,
-> admin panel, read-only API, log intake and viewer, retention, alerts, import of the old reports.
+Version 1.0.0. Docker images: `ghcr.io/tobias2888/crashdesk`.
 
 Licence: [AGPL-3.0](LICENSE). You may run and change it freely; if you offer a changed version to others over a
 network, you have to publish your changes.
