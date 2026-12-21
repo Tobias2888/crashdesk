@@ -1,0 +1,45 @@
+# docker compose up -d                   Crashdesk + PostgreSQL, Crashdesk on 127.0.0.1:8000
+# docker compose --profile caddy up -d   also Caddy with a certificate (set the address in Caddyfile first)
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: crashdesk
+      POSTGRES_DB: crashdesk
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crashdesk -d crashdesk"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  crashdesk:
+    image: ghcr.io/tobias2888/crashdesk:1
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    mem_limit: 512m
+
+  caddy:
+    image: caddy:2
+    profiles: [caddy]
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on:
+      - crashdesk
+
+volumes:
+  db:
+  caddy:
