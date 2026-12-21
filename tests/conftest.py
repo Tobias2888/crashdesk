@@ -13,11 +13,16 @@ from sqlalchemy import create_engine, text
 
 from crashdesk import migrate
 from crashdesk.config import Settings
-from crashdesk.db import Base, Database
+from crashdesk.db import Base, Database, utcnow
 from crashdesk.main import create_app
 from crashdesk.manage import new_app_key
 from crashdesk.models import App, Membership, User
-from crashdesk.passwords import hash_password
+from crashdesk.security import totp
+from crashdesk.security.mail import MemoryMailer
+from crashdesk.security.passwords import hash_password
+from tests.helpers import Browser, ImmediateExecutor
+
+PASSWORD = "a long good password"
 
 
 def _start_container() -> tuple[str, str]:
@@ -74,9 +79,53 @@ def db(settings: Settings) -> Iterator[Database]:
 
 
 @pytest.fixture
-def client(settings: Settings, db: Database) -> Iterator[TestClient]:
-    with TestClient(create_app(settings)) as test_client:
+def mailer(settings: Settings) -> MemoryMailer:
+    return MemoryMailer(settings)
+
+
+@pytest.fixture
+def client(settings: Settings, db: Database, mailer: MemoryMailer) -> Iterator[TestClient]:
+    with TestClient(create_app(settings, mailer=mailer, mail_queue=ImmediateExecutor())) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def browser(client: TestClient) -> Browser:
+    return Browser(client)
+
+
+class Clock:
+    """Time for TOTP checks, moved forward by hand (a code is accepted only once per 30 s)."""
+
+    def __init__(self):
+        self.now = 1_900_000_000.0
+
+    def time(self) -> float:
+        return self.now
+
+    def tick(self, seconds: float = 30) -> float:
+        self.now += seconds
+        return self.now
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    fake = Clock()
+    monkeypatch.setattr(totp, "time", fake)
+    return fake
+
+
+@pytest.fixture
+def make_user(db: Database):
+    def make(email: str = "person@example.org", verified: bool = True, admin: bool = False) -> User:
+        with db.sessions() as session:
+            user = User(email=email, password_hash=hash_password(PASSWORD), is_admin=admin,
+                        email_verified_at=utcnow() if verified else None)  # fmt: skip
+            session.add(user)
+            session.commit()
+            return user
+
+    return make
 
 
 @pytest.fixture

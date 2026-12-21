@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Set up the second step{% endblock %}
+{% block width %}narrow{% endblock %}
+{% block content %}
+<h1>Secure your account</h1>
+<p>Every account on this server needs a second step for the login. Choose one; you can add more later.</p>
+<div class="card">
+  <h2>Passkey</h2>
+  <p class="muted small">Your device or security key confirms it's you (fingerprint, face, PIN). It can also log you in without a password.</p>
+  <label for="passkey-name">Name for this passkey</label>
+  <input id="passkey-name" type="text" maxlength="60" placeholder="e.g. Laptop, Phone, YubiKey">
+  <div class="actions"><button data-passkey="register" data-name="passkey-name">Add passkey</button></div>
+  <p id="passkey-error" class="error-text"></p>
+</div>
+<div class="card">
+  <h2>Authenticator app</h2>
+  <p class="muted small">An app on your phone (e.g. Aegis, 2FAS, Google Authenticator, Proton Pass) shows a new 6-digit code every 30 seconds.</p>
+  <a class="button secondary" href="/account/totp">Set up an authenticator app</a>
+</div>
+{% endblock %}

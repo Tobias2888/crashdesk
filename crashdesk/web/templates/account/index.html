@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block title %}Account{% endblock %}
+{% block content %}
+<h1>Account</h1>
+<p class="muted">{{ account.email }}{% if account.is_admin %} · <span class="tag">admin</span>{% endif %}</p>
+
+{% if new_token %}
+<div class="card">
+  <h2>New API token "{{ new_token_name }}"</h2>
+  <div class="notice error">Copy it now: it is shown only this once.</div>
+  <pre>{{ new_token }}</pre>
+  <p class="small muted">Use it as <code>Authorization: Bearer {{ new_token[:9] }}…</code>. It can only read.</p>
+</div>
+{% endif %}
+
+<h2>Second step of the login</h2>
+<div class="card">
+  <h3>Passkeys</h3>
+  {% if account.passkeys %}
+  <table>
+    <tr><th>Name</th><th>Added</th><th>Last used</th><th></th></tr>
+    {% for passkey in account.passkeys %}
+    <tr>
+      <td>
+        <form method="post" action="/account/passkeys/{{ passkey.id }}/rename">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input class="inline" type="text" name="name" value="{{ passkey.name }}" maxlength="60" required aria-label="Name">
+          <button class="link">Rename</button>
+        </form>
+      </td>
+      <td class="small">{{ passkey.created_at | when }}</td>
+      <td class="small">{{ passkey.last_used_at | when }}</td>
+      <td>
+        <form method="post" action="/account/passkeys/{{ passkey.id }}/delete">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Delete</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">No passkeys yet.</p>{% endif %}
+  <label for="passkey-name">Add a passkey: its name</label>
+  <div class="actions">
+    <input id="passkey-name" class="inline" type="text" maxlength="60" placeholder="e.g. Laptop, YubiKey">
+    <button class="secondary" data-passkey="register" data-name="passkey-name">Add passkey</button>
+  </div>
+  <p id="passkey-error" class="error-text"></p>
+
+  <h3>Authenticator app</h3>
+  {% if account.totp_enabled_at %}
+    <p>On since {{ account.totp_enabled_at | when }}.</p>
+    <div class="actions">
+      <a class="button secondary" href="/account/totp?new=1">Move to another phone</a>
+      <form method="post" action="/account/totp/remove"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Remove</button></form>
+    </div>
+  {% else %}
+    <p class="muted">Not set up.</p>
+    <a class="button secondary" href="/account/totp">Set up an authenticator app</a>
+  {% endif %}
+
+  <h3>Recovery codes</h3>
+  <p>{{ remaining }} of 10 left.</p>
+  <form method="post" action="/account/recovery-codes">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="secondary">Make new codes</button> <span class="small muted">The old ones stop working.</span>
+  </form>
+</div>
+
+<h2>Password</h2>
+<div class="card">
+  <form method="post" action="/account/password">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="current">Current password</label>
+    <input id="current" type="password" name="current" autocomplete="current-password" required>
+    <label for="password">New password (at least 12 characters)</label>
+    <input id="password" type="password" name="password" autocomplete="new-password" minlength="12" required>
+    <label for="password_again">New password again</label>
+    <input id="password_again" type="password" name="password_again" autocomplete="new-password" minlength="12" required>
+    <div class="actions"><button class="secondary">Change password</button></div>
+  </form>
+</div>
+
+<h2>Active sessions</h2>
+<div class="card">
+  <table>
+    <tr><th>Browser</th><th>Network</th><th>Started</th><th>Last active</th><th></th></tr>
+    {% for other in sessions %}
+    <tr>
+      <td class="small" title="{{ other.user_agent }}">{{ other.user_agent | browser }}</td>
+      <td class="small">{{ other.network or "unknown" }}</td>
+      <td class="small">{{ other.created_at | when }}</td>
+      <td class="small">{{ other.last_seen_at | when }}</td>
+      <td>
+        {% if other.id == session.id %}<span class="tag">this one</span>
+        {% else %}
+        <form method="post" action="/account/sessions/{{ other.id }}/end"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">End</button></form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% if sessions | length > 1 %}
+  <form method="post" action="/account/sessions/end-others">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><div class="actions"><button class="secondary">Log out everywhere else</button></div>
+  </form>
+  {% endif %}
+</div>
+
+<h2>API tokens</h2>
+<div class="card">
+  <p class="small muted">For scripts: they can list and download crash reports and logs of the chosen apps, and never change anything.</p>
+  {% if tokens %}
+  <table>
+    <tr><th>Name</th><th>Apps</th><th>Expires</th><th>Last used</th><th></th></tr>
+    {% for token in tokens %}
+    <tr>
+      <td>{{ token.name }} <code class="small">{{ token.hint }}…</code></td>
+      <td class="small">{{ token.apps | map(attribute="name") | join(", ") }}</td>
+      <td class="small">{% if token.expires_at %}{{ token.expires_at | when }}{% if token.expires_at < now %} <span class="tag">expired</span>{% endif %}{% else %}never{% endif %}</td>
+      <td class="small">{{ token.last_used_at | when }}</td>
+      <td><form method="post" action="/account/tokens/{{ token.id }}/revoke"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Revoke</button></form></td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+  {% if apps %}
+  <form method="post" action="/account/tokens">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="token-name">Name</label>
+    <input id="token-name" type="text" name="name" maxlength="60" placeholder="e.g. Nightly report" required>
+    <label>Apps it may read</label>
+    <div class="checks">{% for app in apps %}<label><input type="checkbox" name="apps" value="{{ app.id }}"> {{ app.name }}</label>{% endfor %}</div>
+    <label for="days">Works for</label>
+    <select id="days" name="days" class="inline">
+      <option value="30">30 days</option><option value="7">7 days</option><option value="90">90 days</option>
+      <option value="365">1 year</option><option value="">no end</option>
+    </select>
+    <div class="actions"><button class="secondary">Create token</button></div>
+  </form>
+  {% else %}<p class="muted">Tokens are made for apps; you are not a member of any yet.</p>{% endif %}
+</div>
+{% endblock %}

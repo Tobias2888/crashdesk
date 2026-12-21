@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Log in{% endblock %}
+{% block width %}narrow{% endblock %}
+{% block content %}
+<h1>Log in</h1>
+<div class="card">
+  <form method="post" action="/login">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next" value="{{ next }}">
+    <label for="email">E-mail</label>
+    <input id="email" type="email" name="email" value="{{ email or '' }}" autocomplete="username webauthn" required autofocus>
+    <label for="password">Password</label>
+    <input id="password" type="password" name="password" autocomplete="current-password" required>
+    <div class="actions"><button>Log in</button> <a href="/forgot">Forgot the password?</a></div>
+  </form>
+  <p class="or">or</p>
+  <button class="secondary" data-passkey="login" data-options="/login/passkey/options" data-submit="/login/passkey" data-next="{{ next }}">Log in with a passkey</button>
+  <p id="passkey-error" class="error-text"></p>
+</div>
+<p class="muted small">No account? <a href="/register">Register</a></p>
+{% endblock %}

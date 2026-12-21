@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Invitation{% endblock %}
+{% block width %}narrow{% endblock %}
+{% block content %}
+<h1>Invitation</h1>
+<div class="card">
+  {% if matches %}
+    <p>Join <strong>{{ invite.app.name if invite.app else product }}</strong>{% if invite.role %} as {{ invite.role }}{% endif %}?</p>
+    <form method="post" action="/invite/{{ token }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button>Accept</button>
+    </form>
+  {% else %}
+    <p>This invitation is for another e-mail address. Log out and log in with that address.</p>
+  {% endif %}
+</div>
+{% endblock %}
