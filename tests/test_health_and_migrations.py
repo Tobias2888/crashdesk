@@ -70,3 +70,29 @@ def test_problems_from_before_get_their_top_frame(database_url: str) -> None:
         with admin.connect() as connection:
             connection.execute(text("DROP DATABASE IF EXISTS crashdesk_backfill WITH (FORCE)"))
         admin.dispose()
+
+
+def test_unconfirmed_accounts_from_before_still_need_confirming(database_url: str) -> None:
+    admin = create_engine(database_url, isolation_level="AUTOCOMMIT")
+    with admin.connect() as connection:
+        connection.execute(text("DROP DATABASE IF EXISTS crashdesk_confirm"))
+        connection.execute(text("CREATE DATABASE crashdesk_confirm"))
+    url = database_url.rsplit("/", 1)[0] + "/crashdesk_confirm"
+    try:
+        migrate.upgrade(url, "0005")
+        engine = create_engine(url)
+        with engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO users (email, password_hash, is_admin, is_locked, created_at, email_verified_at) VALUES "
+                "('done@example.org', 'x', false, false, now(), now()), "
+                "('open@example.org', 'x', false, false, now(), NULL)"
+            ))  # fmt: skip
+        migrate.upgrade(url)
+        with engine.connect() as connection:
+            rows = dict(connection.execute(text("SELECT email, must_confirm_email FROM users")).all())
+        assert rows == {"done@example.org": False, "open@example.org": True}
+        engine.dispose()
+    finally:
+        with admin.connect() as connection:
+            connection.execute(text("DROP DATABASE IF EXISTS crashdesk_confirm WITH (FORCE)"))
+        admin.dispose()

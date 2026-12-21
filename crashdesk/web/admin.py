@@ -87,6 +87,7 @@ def users_page(request: Request, db: Session, q: str = "", page: int = 0, done: 
         pages=(total + PAGE - 1) // PAGE,
         registration=server_settings.get(db, "registration"),
         registration_message=server_settings.get(db, "registration_message"),
+        email_confirmation=server_settings.get(db, "email_confirmation") == "on",
         smtp=request.app.state.settings,
         mail_ready=request.app.state.mailer.is_configured,
         done=done,
@@ -174,12 +175,15 @@ def registration(
     session: Change,
     mode: Annotated[str, Form()],
     message: Annotated[str, Form(max_length=500)] = "",
+    email_confirmation: Annotated[bool, Form()] = False,
 ):
     if mode not in server_settings.REGISTRATION_MODES:
         raise HTTPException(400)
     server_settings.put(db, "registration", mode)
     server_settings.put(db, "registration_message", message.strip())
-    audit(db, "registration " + mode, None, actor=session.user, details=message.strip())
+    server_settings.put(db, "email_confirmation", "on" if email_confirmation else "off")
+    details = f"{message.strip()} (e-mail confirmation {'on' if email_confirmation else 'off'})".strip()
+    audit(db, "registration " + mode, None, actor=session.user, details=details)
     db.commit()
     return redirect("/admin?done=saved")
 

@@ -205,6 +205,9 @@ def test_registration_modes_and_invitations(
     assert "Back on Monday" in visitor.get("/register").text
     browser.post("/admin/registration", {"mode": "open", "message": ""})
     assert 'name="password_again"' in visitor.get("/register").text
+    assert 'name="email_confirmation" value="true" >' in browser.get("/admin").text  # off
+    browser.post("/admin/registration", {"mode": "open", "message": "", "email_confirmation": "true"})
+    assert 'name="email_confirmation" value="true" checked' in browser.get("/admin").text
     assert browser.post("/admin/registration", {"mode": "wide open"}).status_code == 400
 
     browser.post("/admin/registration", {"mode": "closed", "message": ""})

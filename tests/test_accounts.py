@@ -18,9 +18,10 @@ def link_in(mailer: MemoryMailer, path: str) -> str:
     return match.group(1)
 
 
-def set_registration(db: Database, mode: str) -> None:
+def set_registration(db: Database, mode: str, confirmation: bool = False) -> None:
     with db.sessions() as session:
         server_settings.put(session, "registration", mode)
+        server_settings.put(session, "email_confirmation", "on" if confirmation else "off")
         session.commit()
 
 
@@ -47,7 +48,7 @@ def test_registration_starts_closed(browser: Browser, db: Database) -> None:
 def test_open_registration_confirms_the_address_then_requires_2fa(
     browser: Browser, db: Database, mailer: MemoryMailer, clock: Clock
 ) -> None:
-    set_registration(db, "open")
+    set_registration(db, "open", confirmation=True)
     form = {"email": "New@Example.org", "password": PASSWORD, "password_again": PASSWORD}
     assert browser.post("/register", form).status_code == 200
     assert "confirm your e-mail address" in mailer.outbox[-1].subject
@@ -68,12 +69,42 @@ def test_open_registration_confirms_the_address_then_requires_2fa(
 
 
 def test_registering_a_known_address_tells_nothing(browser: Browser, db: Database, make_user, mailer) -> None:
-    set_registration(db, "open")
+    set_registration(db, "open", confirmation=True)
     make_user("taken@example.org")
     form = {"email": "taken@example.org", "password": PASSWORD, "password_again": PASSWORD}
     response = browser.post("/register", form)
     assert response.status_code == 200 and "Check your e-mail" in response.text
     assert "already have an account" in mailer.outbox[-1].text
+
+
+def test_open_registration_without_confirmation(
+    browser: Browser, db: Database, make_user, mailer: MemoryMailer, clock: Clock
+) -> None:
+    set_registration(db, "open")  # the default: no e-mail needed
+    form = {"email": "new@example.org", "password": PASSWORD, "password_again": PASSWORD}
+    assert browser.post("/register", form).headers["location"] == "/account/setup"
+    assert mailer.outbox == []
+    browser.add_totp(clock.tick())
+    assert browser.get("/apps").status_code == 200
+    # Without a mail, the form says that the address is taken
+    make_user("taken@example.org")
+    other = Browser(browser.client.__class__(browser.client.app))
+    form = {"email": "taken@example.org", "password": PASSWORD, "password_again": PASSWORD}
+    assert "There is an account with this e-mail address already" in other.post("/register", form).text
+
+
+def test_turning_confirmation_on_later_keeps_existing_accounts(browser: Browser, db: Database, mailer) -> None:
+    set_registration(db, "open")
+    form = {"email": "early@example.org", "password": PASSWORD, "password_again": PASSWORD}
+    browser.post("/register", form)
+    browser.post("/logout")
+    set_registration(db, "open", confirmation=True)
+    response = browser.post("/login", {"email": "early@example.org", "password": PASSWORD})
+    assert response.headers["location"].startswith("/account/setup")  # still allowed in
+    browser.post("/logout")
+    form = {"email": "late@example.org", "password": PASSWORD, "password_again": PASSWORD}
+    assert "Check your e-mail" in browser.post("/register", form).text
+    assert browser.post("/login", {"email": "late@example.org", "password": PASSWORD}).status_code == 403
 
 
 @pytest.mark.parametrize(

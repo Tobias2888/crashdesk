@@ -35,6 +35,8 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Registered while the server asked for a confirmation that has not happened yet: no login until it has
+    must_confirm_email: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Encrypted with a key derived from SECRET_KEY; None until TOTP is set up and confirmed
     totp_secret: Mapped[str | None] = mapped_column(String(255))

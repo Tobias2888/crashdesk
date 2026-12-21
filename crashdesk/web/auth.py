@@ -100,7 +100,7 @@ def login(
         return refuse("Wrong e-mail address or password.")
     if user.is_locked:
         return refuse("This account is locked. Ask the server's admin.", 403)
-    if user.email_verified_at is None:
+    if user.must_confirm_email:
         return refuse("Confirm your e-mail address first: open the link in the mail we sent you.", 403)
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(password)
@@ -186,7 +186,7 @@ async def passkey_login(request: Request):
             return JSONResponse({"error": "This passkey belongs to another account"}, status_code=400)
         if user.is_locked:
             return JSONResponse({"error": "This account is locked. Ask the server's admin."}, status_code=403)
-        if user.email_verified_at is None:
+        if user.must_confirm_email:
             return JSONResponse({"error": "Confirm your e-mail address first."}, status_code=403)
         response = JSONResponse({"redirect": safe_next(str(data.get("next") or "/"))})
         finish_login(request, response, db, user)
@@ -271,10 +271,14 @@ def register(
     if password != password_again:
         return refuse("The passwords differ.")
 
+    confirming = found is None and server_settings.get(db, "email_confirmation") == "on"
     existing = find_user(db, email)
     if existing is not None:
         if found is not None:
             return refuse("There is an account with this e-mail address already: log in to accept the invitation.")
+        if not confirming:
+            # Without a mail to send, the form has to say it
+            return refuse("There is an account with this e-mail address already. Log in, or ask the admin for help.")
         # Same answer as for a new account, so that the form does not tell who has an account
         send_mail(
             request,
@@ -289,15 +293,17 @@ def register(
     db.add(user)
     db.flush()
     audit(db, "account created", user)
-    if found is not None:
-        # The invitation link proves the address
-        user.email_verified_at = utcnow()
-        accept_invite(db, found, user)
+    if found is not None or not confirming:
+        if found is not None:
+            # The invitation link proves the address
+            user.email_verified_at = utcnow()
+            accept_invite(db, found, user)
         response = redirect("/account/setup")
         start_session(request, response, db, user, "setup")
         db.commit()
         return response
 
+    user.must_confirm_email = True
     token = new_token()
     db.add(
         EmailToken(user_id=user.id, purpose="verify", token_hash=token_hash(token), expires_at=utcnow() + VERIFY_TIME)
@@ -328,6 +334,7 @@ def verify_email(request: Request, db: Db, token: str):
     row.used_at = utcnow()
     user = db.get(User, row.user_id)
     user.email_verified_at = utcnow()
+    user.must_confirm_email = False
     audit(db, "e-mail confirmed", user)
     db.commit()
     return redirect("/login?done=verified")
@@ -400,6 +407,7 @@ def reset(
     user.password_changed_at = utcnow()
     # A reset link also proves the address
     user.email_verified_at = user.email_verified_at or utcnow()
+    user.must_confirm_email = False
     db.execute(delete(WebSession).where(WebSession.user_id == user.id))
     audit(db, "password reset", user)
     db.commit()
