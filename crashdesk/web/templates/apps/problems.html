@@ -2,7 +2,7 @@
 {% block title %}{{ app.name }}{% endblock %}
 {% block content %}
 <h1>{{ app.name }}</h1>
-<p class="actions"><strong>Crashes</strong> <a href="/apps/{{ app.slug }}/settings">Settings</a></p>
+{% set tab = "Crashes" %}{% include "apps/_tabs.html" %}
 <form class="actions" method="get" action="/apps/{{ app.slug }}">
   <select class="inline" name="version" aria-label="Version">
     <option value="">All versions</option>

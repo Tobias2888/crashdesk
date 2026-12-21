@@ -11,13 +11,13 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from starlette.exceptions import HTTPException
 
-from crashdesk import api, ingest, migrate
+from crashdesk import api, ingest, logs, maintenance, migrate
 from crashdesk.config import Settings
 from crashdesk.db import Database
 from crashdesk.ratelimit import RateLimit
 from crashdesk.security.mail import Mailer
 from crashdesk.security.tokens import Keys
-from crashdesk.web import account, admin, apps, auth, problems
+from crashdesk.web import account, admin, apps, auth, logviews, problems
 from crashdesk.web.core import Redirect, redirect, render
 
 MINUTES = 60
@@ -38,16 +38,28 @@ class Limits:
     register: RateLimit = field(default_factory=lambda: RateLimit(10, 60 * MINUTES))
     invites: RateLimit = field(default_factory=lambda: RateLimit(30, 60 * MINUTES))
     api: RateLimit = field(default_factory=lambda: RateLimit(600, 10 * MINUTES))
+    log_sender: RateLimit = field(default_factory=lambda: RateLimit(120, 1 * MINUTES))
+    log_files: RateLimit = field(default_factory=lambda: RateLimit(10, 60 * MINUTES))
 
 
-def create_app(settings: Settings | None = None, mailer: Mailer | None = None, mail_queue: Executor | None = None):
+def create_app(
+    settings: Settings | None = None,
+    mailer: Mailer | None = None,
+    mail_queue: Executor | None = None,
+    housekeeping: bool = True,
+):
     settings = settings or Settings.from_env()
     db = Database(settings.database_url)
     queue = mail_queue or ThreadPoolExecutor(max_workers=2, thread_name_prefix="mail")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        housekeeper = maintenance.Housekeeper(db.engine) if housekeeping else None
+        if housekeeper:
+            housekeeper.start()
         yield
+        if housekeeper:
+            housekeeper.stop()
         queue.shutdown(wait=True)
         db.dispose()
 
@@ -59,8 +71,19 @@ def create_app(settings: Settings | None = None, mailer: Mailer | None = None, m
     app.state.mail_queue = queue
     app.state.limits = Limits()
     app.state.crash_limit = app.state.limits.crash
+    app.state.log_budget = logs.EntryBudget()
+    app.state.after_logs = lambda app_row, batch: None  # alerts hook in here
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "web" / "static"), name="static")
-    for router in (ingest.router, api.router, auth.router, account.router, apps.router, problems.router, admin.router):
+    for router in (
+        ingest.router,
+        api.router,
+        auth.router,
+        account.router,
+        apps.router,
+        problems.router,
+        logviews.router,
+        admin.router,
+    ):
         app.include_router(router)
 
     @app.get("/health/live")

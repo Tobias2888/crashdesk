@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Logs · {{ app.name }}{% endblock %}
+{% block content %}
+<h1>{{ app.name }}</h1>
+{% set tab = "Logs" %}{% include "apps/_tabs.html" %}
+<form class="filters" method="get" action="/apps/{{ app.slug }}/logs">
+  <input type="text" name="q" value="{{ filters.q }}" placeholder="Search words in messages" aria-label="Search">
+  <select name="level" aria-label="Level">
+    <option value="">Any level</option>
+    {% for name in levels %}<option value="{{ name }}" {% if filters.level and level_name(filters.level) == name %}selected{% endif %}>{{ name }} and up</option>{% endfor %}
+  </select>
+  <select name="range" aria-label="Time">
+    {% for name in ranges %}<option value="{{ name }}" {% if filters.range == name %}selected{% endif %}>{{ "everything" if name == "all" else "last " ~ name }}</option>{% endfor %}
+  </select>
+  <select name="version" aria-label="Version">
+    <option value="">All versions</option>
+    {% for name in versions %}<option {% if filters.version == name %}selected{% endif %}>{{ name }}</option>{% endfor %}
+  </select>
+  <input type="text" name="field" value="{{ filters.field }}" placeholder="field=value" aria-label="Field">
+  <input type="text" name="install" value="{{ filters.install }}" placeholder="Install id" aria-label="Install">
+  <input type="text" name="session" value="{{ filters.session }}" placeholder="Session id" aria-label="Session">
+  <button class="secondary">Show</button>
+</form>
+<p class="actions small">
+  <a href="/apps/{{ app.slug }}/logs/download?{{ filters.query_string(format='jsonl') }}">Download as .jsonl</a>
+  <a href="/apps/{{ app.slug }}/logs/download?{{ filters.query_string(format='txt') }}">as .txt</a>
+  {% if member.role == "owner" and entries %}
+  <form method="post" action="/apps/{{ app.slug }}/logs/delete?{{ filters.query_string() }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Delete all lines this filter shows</button>
+  </form>
+  {% endif %}
+</p>
+{% if entries %}
+<div class="card log">
+  {% for entry in entries %}
+  <div class="line level-{{ level_name(entry.level) }}">
+    <span class="time" title="arrived {{ entry.received_at | when }}">{{ entry.logged_at.strftime("%m-%d %H:%M:%S") }}</span>
+    <span class="level">{{ level_name(entry.level) }}</span>
+    {% if entry.logger %}<span class="logger">{{ entry.logger }}</span>{% endif %}
+    <span class="message">{{ entry.message }}</span>
+    {% if entry.fields %}<span class="fields">{% for key, value in entry.fields.items() %}<a href="?{{ filters.query_string(field=key ~ '=' ~ value) }}">{{ key }}={{ value }}</a> {% endfor %}</span>{% endif %}
+    <span class="meta">{{ entry.version }}{% if entry.session %} · <a href="/apps/{{ app.slug }}/logs/run?session_id={{ entry.session | urlencode }}&around={{ entry.id }}#line-{{ entry.id }}">this run</a>{% endif %}</span>
+  </div>
+  {% endfor %}
+</div>
+{% if following %}<p><a href="?{{ filters.query_string(before=following) }}">Older lines</a></p>{% endif %}
+{% else %}
+<div class="card">
+  <p>No log lines{% if filters.q or filters.level or filters.version or filters.field or filters.session or filters.install %} for this filter{% endif %} in this time.</p>
+  <p class="small muted">Apps send them as JSON to <code>/v1/apps/&lt;key&gt;/logs</code>; see the <a href="/apps/{{ app.slug }}/settings">settings</a>.</p>
+</div>
+{% endif %}
+{% endblock %}

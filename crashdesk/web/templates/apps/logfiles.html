@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Log files · {{ app.name }}{% endblock %}
+{% block content %}
+<h1>{{ app.name }}</h1>
+{% set tab = "Log files" %}{% include "apps/_tabs.html" %}
+{% if files %}
+<div class="card">
+  <table>
+    <tr><th>File</th><th>Arrived</th><th>Version</th><th>System</th><th>Size</th><th></th></tr>
+    {% for file in files %}
+    <tr>
+      <td><a href="/apps/{{ app.slug }}/logfiles/{{ file.id }}">{{ file.name or "log " ~ file.id }}</a>{% if file.install %}<div class="small muted">{{ file.install }}</div>{% endif %}</td>
+      <td class="small">{{ file.received_at | when }}</td>
+      <td>{{ file.version }}</td>
+      <td class="small">{{ file.system }}</td>
+      <td class="small">{{ "%.1f" | format(file.size / 1000) }} kB</td>
+      <td class="small"><a href="/apps/{{ app.slug }}/logfiles/{{ file.id }}/download">Download</a></td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% else %}
+<div class="card"><p>No log files yet.</p><p class="small muted">Apps send them as <code>text/plain</code> to <code>/v1/apps/&lt;key&gt;/logfile</code>.</p></div>
+{% endif %}
+{% endblock %}

@@ -5,7 +5,7 @@ login, create apps, and look at, search and download what their apps sent in a w
 
 > Work in progress. Done: crash intake, PostgreSQL storage, health checks, Docker image, accounts with required
 > 2FA (authenticator app, passkeys, recovery codes), apps with members and invitations, crash viewer with downloads,
-> admin panel, read-only API. Coming: log intake and viewer, retention, alerts.
+> admin panel, read-only API, log intake and viewer, retention. Coming: alerts, import of the old reports.
 
 Licence: [AGPL-3.0](LICENSE). You may run and change it freely; if you offer a changed version to others over a
 network, you have to publish your changes.
@@ -43,6 +43,45 @@ every start.
 - Lost every factor and all recovery codes: an admin resets it in the admin panel, or `crashdesk reset-2fa <e-mail>`.
 - `SECRET_KEY` encrypts the TOTP secrets: if it changes, everyone has to set up their authenticator app again.
 
+## Logs
+
+Apps send normal logs in two ways:
+
+**Line by line**: `POST /v1/apps/<app key>/logs`, `Content-Type: application/json`, at most 1 MB and 500 lines:
+
+```json
+{
+  "version": "1.2.0", "system": "Linux, 64 bit", "install": "a1b2c3", "session": "run-42",
+  "entries": [
+    {"time": "2026-12-21T10:00:02Z", "level": "error", "logger": "audio",
+     "message": "Device lost", "fields": {"device": "usb", "xruns": 3}}
+  ]
+}
+```
+
+Only `entries` and each line's `message` are required. `time` is ISO 8601 or seconds since 1970 (times more than a
+day ahead or 30 days back are replaced by the arrival time); `level` is `trace`, `debug`, `info`, `notice`,
+`warning`, `error`, `critical` or a number; up to 20 `fields` with plain values. `install` and `session` are any
+anonymous ids of the app's choice; lines with the same `session` form one run.
+
+**Whole files**: `POST /v1/apps/<app key>/logfile?version=&system=&install=&name=`, `Content-Type: text/plain`,
+UTF-8, at most 2 MB (stored compressed).
+
+Answers: `204` stored, `400`/`413`/`422` refused, `404` unknown app, `429` over a limit (try again later). Each app
+has its own limits, set by its owners: the lowest level kept (default `info`; lower lines are dropped), lines per
+minute (600) and data per day (50 MB).
+
+In the web UI, an app's **Logs** page shows the newest lines first and filters by level, time, version, `field=value`,
+install, session and words in the message. "this run" opens all lines of a session in order with the line marked.
+The current filter can be downloaded as `.jsonl` or `.txt`, and owners can delete what it shows. **Log files** lists
+the files, to view or download.
+
+## Retention
+
+Every hour (and with `crashdesk maintenance`) Crashdesk deletes crash reports, problems, log lines and log files
+older than the app's retention (default 90 days), plus expired logins, links and invitations. Log lines live in one
+PostgreSQL partition per day, so days older than every app's retention are dropped as a whole.
+
 ## Crashes in the web UI
 
 An app's page lists its crash *problems*, most frequent first (or by last seen / newest), filtered by version. A
@@ -73,6 +112,9 @@ curl -H "Authorization: Bearer cd_..." https://crashes.example.org/api/v1/apps
 | `GET /api/v1/apps/<slug>/problems?version=&sort=count\|last\|first&page=` | problems, 50 per page |
 | `GET /api/v1/apps/<slug>/problems/<id>` | a problem with its reports |
 | `GET /api/v1/apps/<slug>/problems/<id>/download` | the same as `.zip` |
+| `GET /api/v1/apps/<slug>/logs?level=&range=1h\|24h\|7d\|30d\|all&version=&session=&install=&field=&q=&before=` | log lines, 100 per page, `next` for the following page |
+| `GET /api/v1/apps/<slug>/logfiles` | the log files |
+| `GET /api/v1/apps/<slug>/logfiles/<id>` | one log file as text |
 
 ## E-mail
 
