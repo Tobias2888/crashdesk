@@ -1,0 +1,4 @@
+# Replace with your address; Caddy gets the certificate by itself.
+crashes.example.org {
+    reverse_proxy crashdesk:8000
+}
