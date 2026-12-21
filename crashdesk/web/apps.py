@@ -8,10 +8,11 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from crashdesk.alerts import KINDS as ALERT_KINDS
 from crashdesk.db import utcnow
 from crashdesk.logs import usage_today
 from crashdesk.manage import SLUG, new_app_key
-from crashdesk.models import App, Invite, Membership, User
+from crashdesk.models import AlertRule, AlertTarget, App, Invite, Membership, User
 from crashdesk.security.tokens import new_token, token_hash
 from crashdesk.web.core import (
     Db,
@@ -59,6 +60,12 @@ def settings_page(request: Request, db: Session, member: Membership, status_code
         crash_url=f"{request.app.state.settings.public_url}/v1/apps/{app.key}/crash",
         base_url=f"{request.app.state.settings.public_url}/v1/apps/{app.key}",
         usage=usage_today(db, app),
+        rules=db.scalars(select(AlertRule).where(AlertRule.app_id == app.id).order_by(AlertRule.id)).all(),
+        targets=[
+            (target, request.app.state.keys.decrypt(target.secret) if target.secret else "")
+            for target in db.scalars(select(AlertTarget).where(AlertTarget.app_id == app.id).order_by(AlertTarget.id))
+        ],
+        alert_kinds=ALERT_KINDS,
         **context,
     )
 

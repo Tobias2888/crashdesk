@@ -124,6 +124,43 @@ def send_test_mail(settings: Settings, options: argparse.Namespace) -> int:
     return 0 if error is None else 1
 
 
+def import_reports(settings: Settings, options: argparse.Namespace) -> int:
+    """Reads the folders of SYNTRA's old crash server (<folder>/<version>-<problem>/<id>.json) into an app.
+    Every report goes through the same checks as a new one; the arrival time is kept. Sends no alerts."""
+    import json
+    from datetime import UTC, datetime
+    from pathlib import Path
+
+    from crashdesk import crashes
+
+    folder = Path(options.folder)
+    if not folder.is_dir():
+        print(f"{folder} is not a folder", file=sys.stderr)
+        return 1
+    db = Database(settings.database_url)
+    imported = refused = 0
+    with db.sessions() as session:
+        app = session.scalar(select(App).where(App.slug == options.app))
+        if app is None:
+            print(f"No app {options.app}", file=sys.stderr)
+            return 1
+        for file in sorted(folder.glob("*/*.json")):
+            try:
+                data = json.loads(file.read_text(encoding="utf-8"))
+                received = datetime.fromtimestamp(int(data.pop("received")), UTC)
+                report = crashes.check_report(json.dumps(data).encode(), app.frame_marker)
+            except (OSError, ValueError, KeyError, TypeError, OverflowError, crashes.InvalidReport) as error:
+                refused += 1
+                print(f"Skipped {file}: {error}", file=sys.stderr)
+                continue
+            if crashes.store(session, app, report, received=received) is None:
+                print("The app has too many problems; stopped.", file=sys.stderr)
+                break
+            imported += 1
+    print(f"Imported {imported} reports into {options.app}, skipped {refused}.")
+    return 0 if refused == 0 else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="crashdesk", description="Crashdesk server")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -140,6 +177,9 @@ def main(argv: list[str] | None = None) -> int:
     app.add_argument("--owner", required=True, help="e-mail of the owner")
     reset = commands.add_parser("reset-2fa", help="remove all second factors of a user who lost them")
     reset.add_argument("email")
+    importer = commands.add_parser("import-reports", help="read the report folders of the old crash server")
+    importer.add_argument("folder", help="the --folder of the old server, e.g. /reports")
+    importer.add_argument("--app", required=True, help="slug of the app the reports belong to")
     commands.add_parser("maintenance", help="delete data past the retention now (the server does it hourly)")
     mail = commands.add_parser("send-test-mail", help="check the SMTP settings")
     mail.add_argument("to")
@@ -157,6 +197,8 @@ def main(argv: list[str] | None = None) -> int:
         return create_app_command(settings, options)
     if options.command == "reset-2fa":
         return reset_2fa(settings, options)
+    if options.command == "import-reports":
+        return import_reports(settings, options)
     if options.command == "maintenance":
         from crashdesk import maintenance
 

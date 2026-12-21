@@ -9,8 +9,9 @@ import json
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, literal_column, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -101,15 +102,45 @@ def fingerprint(report: Report, frame_marker: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()[:16]
 
 
+FUNCTION = re.compile(r"\(([^()+]+)\+0x[0-9a-f]+\)")
+
+
+def signature(report: Report, frame_marker: str) -> str:
+    """The same crash in any version: reason and top frames by function name. Builds without symbols only have
+    addresses, which change with every build; then there is no signature ('')."""
+    marker = frame_marker.lower()
+    frames = []
+    named = False
+    for frame in report.stack[:12]:
+        if marker in frame.lower():
+            name = FUNCTION.search(frame)
+            if name is None:
+                frames.append("?")
+                continue
+            named = True
+            frames.append(name.group(1))
+        else:
+            frames.append(ADDRESS.sub("", frame))
+    if not named:
+        return ""
+    return hashlib.sha256("\n".join([report.reason, *frames]).encode()).hexdigest()[:16]
+
+
+@dataclass(frozen=True)
+class Stored:
+    problem_id: int
+    is_new_problem: bool
+
+
 def top_frame(report: Report, frame_marker: str) -> str:
     marker = frame_marker.lower()
     return next((frame for frame in report.stack if marker in frame.lower()), report.stack[0])
 
 
-def store(session: Session, app: App, report: Report) -> bool:
-    """False if the app has too many problems already (the caller answers 503, so the app tries again later)."""
+def store(session: Session, app: App, report: Report, received: datetime | None = None) -> Stored | None:
+    """None if the app has too many problems already (the caller answers 503, so the app tries again later)."""
     key = fingerprint(report, app.frame_marker)
-    now = utcnow()
+    now = received or utcnow()
     known = session.scalar(
         select(Problem.id).where(
             Problem.app_id == app.id, Problem.version == report.version, Problem.fingerprint == key
@@ -118,12 +149,15 @@ def store(session: Session, app: App, report: Report) -> bool:
     if known is None:
         problems = session.scalar(select(func.count()).select_from(Problem).where(Problem.app_id == app.id))
         if problems >= MAX_PROBLEMS_PER_APP:
-            return False
+            return None
 
-    if session.scalar(select(CrashReport.id).where(CrashReport.app_id == app.id, CrashReport.report_id == report.id)):
-        return True  # sent twice: the app did not get the first answer
+    sent_before = session.scalar(
+        select(CrashReport.problem_id).where(CrashReport.app_id == app.id, CrashReport.report_id == report.id)
+    )
+    if sent_before is not None:
+        return Stored(sent_before, False)  # sent twice: the app did not get the first answer
 
-    problem_id = session.scalar(
+    problem_id, is_new = session.execute(
         insert(Problem)
         .values(
             app_id=app.id,
@@ -132,16 +166,22 @@ def store(session: Session, app: App, report: Report) -> bool:
             reason=report.reason,
             message=report.message,
             top_frame=top_frame(report, app.frame_marker),
+            signature=signature(report, app.frame_marker),
             count=1,
             first_seen=now,
             last_seen=now,
         )
         .on_conflict_do_update(
             index_elements=[Problem.app_id, Problem.version, Problem.fingerprint],
-            set_={"count": Problem.count + 1, "last_seen": now, "message": report.message},
+            set_={
+                "count": Problem.count + 1,
+                "first_seen": func.least(Problem.first_seen, now),
+                "last_seen": func.greatest(Problem.last_seen, now),
+                "message": report.message,
+            },
         )
-        .returning(Problem.id)
-    )
+        .returning(Problem.id, literal_column("xmax = 0"))  # xmax is 0 for a new row
+    ).one()
     stored = session.scalar(select(func.count()).select_from(CrashReport).where(CrashReport.problem_id == problem_id))
     if stored < MAX_PER_PROBLEM:
         session.execute(
@@ -161,4 +201,4 @@ def store(session: Session, app: App, report: Report) -> bool:
             .on_conflict_do_nothing(index_elements=[CrashReport.app_id, CrashReport.report_id])
         )
     session.commit()
-    return True
+    return Stored(problem_id, bool(is_new))

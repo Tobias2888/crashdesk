@@ -66,7 +66,10 @@ async def receive_crash(request: Request, app: App | None) -> Response:
 
     def save() -> bool:
         with request.app.state.db.sessions() as session:
-            return crashes.store(session, app, report)
+            stored = crashes.store(session, app, report)
+        if stored is not None:
+            request.app.state.after_crash(app, stored)
+        return stored is not None
 
     return Response(status_code=204 if await run_in_threadpool(save) else 503)
 

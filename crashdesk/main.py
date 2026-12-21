@@ -11,13 +11,13 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from starlette.exceptions import HTTPException
 
-from crashdesk import api, ingest, logs, maintenance, migrate
+from crashdesk import alerts, api, ingest, logs, maintenance, migrate
 from crashdesk.config import Settings
 from crashdesk.db import Database
 from crashdesk.ratelimit import RateLimit
 from crashdesk.security.mail import Mailer
 from crashdesk.security.tokens import Keys
-from crashdesk.web import account, admin, apps, auth, logviews, problems
+from crashdesk.web import account, admin, alertviews, apps, auth, logviews, problems
 from crashdesk.web.core import Redirect, redirect, render
 
 MINUTES = 60
@@ -72,7 +72,9 @@ def create_app(
     app.state.limits = Limits()
     app.state.crash_limit = app.state.limits.crash
     app.state.log_budget = logs.EntryBudget()
-    app.state.after_logs = lambda app_row, batch: None  # alerts hook in here
+    app.state.alerts = alerts.Alerts(db, settings, app.state.keys, app.state.mailer, queue)
+    app.state.after_logs = app.state.alerts.after_logs
+    app.state.after_crash = app.state.alerts.after_crash
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "web" / "static"), name="static")
     for router in (
         ingest.router,
@@ -82,6 +84,7 @@ def create_app(
         apps.router,
         problems.router,
         logviews.router,
+        alertviews.router,
         admin.router,
     ):
         app.include_router(router)
