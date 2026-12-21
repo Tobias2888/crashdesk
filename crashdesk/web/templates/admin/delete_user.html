@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Delete {{ account.email }}{% endblock %}
+{% block width %}narrow{% endblock %}
+{% block content %}
+<p class="small"><a href="/admin">← Admin</a></p>
+<h1>Delete an account</h1>
+<div class="card">
+  <p><strong>{{ account.email }}</strong>{% if account.is_admin %} <span class="tag">admin</span>{% endif %}</p>
+  <p>This deletes the account for good, with its sessions, passkeys, authenticator app, recovery codes and API tokens,
+    and removes it from every app. It cannot be undone. The audit log keeps its entries.</p>
+  {% if memberships %}
+  <p class="small">Member of: {% for member in memberships %}{{ member.app.name }} ({{ member.role }}){% if not loop.last %}, {% endif %}{% endfor %}</p>
+  {% endif %}
+  <form method="post" action="/admin/users/{{ account.id }}/delete">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if sole %}
+    <div class="notice error">
+      They are the only owner of {% for app in sole %}<strong>{{ app.name }}</strong>{% if not loop.last %}, {% endif %}{% endfor %}.
+      <div class="checks"><label><input type="checkbox" name="with_apps" value="true"> Delete {{ "this app" if sole | length == 1 else "these apps" }} too, with all their crash reports and logs</label></div>
+      <span class="small">Or give {{ "it" if sole | length == 1 else "them" }} another owner first.</span>
+    </div>
+    {% endif %}
+    <label for="confirm">Type <code>{{ account.email }}</code> to confirm</label>
+    <input id="confirm" type="text" name="confirm" autocomplete="off" required>
+    <div class="actions"><button>Delete account</button> <a href="/admin">Cancel</a></div>
+  </form>
+</div>
+{% endblock %}

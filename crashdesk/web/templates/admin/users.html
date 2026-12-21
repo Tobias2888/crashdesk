@@ -69,7 +69,8 @@
           <form method="post" action="/admin/users/{{ account.id }}/{{ 'unlock' if account.is_locked else 'lock' }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">{{ "Unlock" if account.is_locked else "Lock" }}</button></form> ·
           <form method="post" action="/admin/users/{{ account.id }}/reset-password"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Send password link</button></form> ·
           <form method="post" action="/admin/users/{{ account.id }}/reset-2fa"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Reset 2FA</button></form> ·
-          <form method="post" action="/admin/users/{{ account.id }}/admin"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="admin" value="{{ 'false' if account.is_admin else 'true' }}"><button class="link">{{ "Remove admin" if account.is_admin else "Make admin" }}</button></form>
+          <form method="post" action="/admin/users/{{ account.id }}/admin"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="admin" value="{{ 'false' if account.is_admin else 'true' }}"><button class="link">{{ "Remove admin" if account.is_admin else "Make admin" }}</button></form> ·
+          <a href="/admin/users/{{ account.id }}/delete">Delete</a>
         {% else %}<span class="muted">you</span>{% endif %}
       </td>
     </tr>
