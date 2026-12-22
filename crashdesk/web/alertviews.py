@@ -12,7 +12,7 @@ from crashdesk.models import AlertRule, AlertTarget, Membership
 from crashdesk.security.mail import Mail
 from crashdesk.security.tokens import new_token
 from crashdesk.web.apps import membership, settings_page
-from crashdesk.web.core import Db, FullSession, audit, check_csrf, redirect
+from crashdesk.web.core import Db, FullSession, audit, check_csrf, mail_ready, redirect
 
 MAX_RULES = 30
 MAX_TARGETS = 20
@@ -84,6 +84,8 @@ def add_target(
     if count(db, AlertTarget, member.app_id) >= MAX_TARGETS:
         return settings_page(request, db, member, 400, error=f"An app has at most {MAX_TARGETS} alert targets.")
     if kind == "email":
+        if not mail_ready(request):
+            return settings_page(request, db, member, 400, error="This server sends no e-mail: add a webhook instead.")
         other = db.get(Membership, (member.app_id, int(user_id))) if user_id.isdigit() else None
         if other is None:
             return settings_page(request, db, member, 400, error="Choose a member of the app.")

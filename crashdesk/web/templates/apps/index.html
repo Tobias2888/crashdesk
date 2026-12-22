@@ -2,21 +2,34 @@
 {% block title %}Apps{% endblock %}
 {% block content %}
 <h1>Apps</h1>
-{% if memberships %}
-<div class="card">
-  <table>
-    <tr><th>App</th><th>Short name</th><th>Your role</th><th></th></tr>
-    {% for member in memberships %}
-    <tr>
-      <td><a href="/apps/{{ member.app.slug }}"><strong>{{ member.app.name }}</strong></a></td>
-      <td><code>{{ member.app.slug }}</code></td>
-      <td>{{ member.role }}</td>
-      <td><a href="/apps/{{ member.app.slug }}/settings">Settings</a></td>
-    </tr>
+{% if invites %}
+<h2>Pending invitations</h2>
+<div class="card highlight">
+    {% for invite in invites %}
+    <div class="invitation">
+      <span class="initial" aria-hidden="true">{{ invite.app.name[0] | upper }}</span>
+      <div class="text"><strong>{{ invite.app.name }}</strong> <span class="tag">{{ invite.role }}</span>
+        <div class="small muted">{% if invite.inviter %}{{ invite.inviter.email }} invited you · {% endif %}until {{ invite.expires_at | when }}</div></div>
+      <div class="row-actions">
+        <form method="post" action="/invitations/{{ invite.id }}/accept"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Accept</button></form>
+        <form method="post" action="/invitations/{{ invite.id }}/decline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Decline</button></form>
+      </div>
+    </div>
     {% endfor %}
-  </table>
 </div>
-{% else %}<p class="muted">No apps yet. Create one, or ask an owner to invite you.</p>{% endif %}
+<h2>Your apps</h2>
+{% endif %}
+{% if memberships %}
+<div class="tiles">
+  {% for member in memberships %}
+  <a class="tile" href="/apps/{{ member.app.slug }}">
+    <span class="initial" aria-hidden="true">{{ member.app.name[0] | upper }}</span>
+    <span class="text"><strong>{{ member.app.name }}</strong><span class="small muted">{{ member.app.slug }}</span></span>
+    <span class="tag">{{ member.role }}</span>
+  </a>
+  {% endfor %}
+</div>
+{% else %}<p class="card muted">No apps yet. Create one, or ask an owner to invite you.</p>{% endif %}
 
 <h2>New app</h2>
 <div class="card">

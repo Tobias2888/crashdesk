@@ -10,16 +10,16 @@
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="/">{{ product }}</a>
-    <nav>
+    <a class="brand" href="/"><span class="mark" aria-hidden="true"></span>{{ product }}</a>
+    <nav aria-label="Main">
       {% if user %}
-        <a href="/apps">Apps</a>
-        <a href="/account">Account</a>
-        {% if user.is_admin %}<a href="/admin">Admin</a>{% endif %}
+        {% for path, label in [("/apps", "Apps"), ("/account", "Account")] + ([("/admin", "Admin")] if user.is_admin else []) %}
+        <a href="{{ path }}"{% if request.url.path.startswith(path) %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
       {% endif %}
     </nav>
     {% if session %}
-      <span class="muted small">{{ session.user.email }}</span>
+      <span class="who muted small">{{ session.user.email }}</span>
       <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Log out</button></form>
     {% endif %}
   </header>
@@ -32,7 +32,7 @@
       "session-ended": "Session ended.", "sessions-ended": "All other sessions ended.", "token-revoked": "Token revoked.",
       "few-codes": "You have only a few recovery codes left. Make new ones below.", "saved": "Saved.",
       "key": "New key made. Builds with the old key can no longer send.", "invited": "Invitation sent.",
-      "removed": "Removed.", "left": "You left the app.", "deleted": "App deleted.",
+      "removed": "Removed.", "left": "You left the app.", "declined": "Invitation declined.", "deleted": "App deleted.",
       "problem-deleted": "Problem deleted.", "report-deleted": "Report deleted.", "locked": "Account locked; its sessions were ended.",
       "unlocked": "Account unlocked.", "reset-sent": "A link to set a new password was sent.",
       "2fa-reset": "Second step reset: they set it up again at their next login.", "not-yourself": "Not for your own account.",

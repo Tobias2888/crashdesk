@@ -1,5 +1,5 @@
-<p class="actions">
+<nav class="tabs" aria-label="App">
   {% for path, label in [("", "Crashes"), ("/logs", "Logs"), ("/logfiles", "Log files"), ("/settings", "Settings")] %}
-    {% if tab == label %}<strong>{{ label }}</strong>{% else %}<a href="/apps/{{ app.slug }}{{ path }}">{{ label }}</a>{% endif %}
+    <a href="/apps/{{ app.slug }}{{ path }}"{% if tab == label %} aria-current="page"{% endif %}>{{ label }}</a>
   {% endfor %}
-</p>
+</nav>

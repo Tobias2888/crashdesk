@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block width %}narrow{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+<div class="notice error">Copy the link now: it is shown only this once.</div>
+<div class="card">
+  <p>{{ text }}</p>
+  <pre>{{ link }}</pre>
+  <p class="small muted">This server sends no e-mail, so pass it on yourself, e.g. in a private chat.</p>
+  <div class="actions"><a class="button" href="{{ back }}">Done</a></div>
+</div>
+{% endblock %}

@@ -14,17 +14,19 @@ from crashdesk.models import App, AuditEntry, Invite, Membership, Passkey, User,
 from crashdesk.security.mail import Mail
 from crashdesk.security.tokens import new_token, token_hash
 from crashdesk.web.apps import INVITE_TIME
-from crashdesk.web.auth import send_reset
+from crashdesk.web.auth import HANDED_RESET_TIME, new_reset_link, send_reset
 from crashdesk.web.core import (
     Db,
     FullSession,
     audit,
     check_csrf,
     find_user,
+    mail_ready,
     redirect,
     render,
     require_confirmation,
     send_mail,
+    show_link,
 )
 
 PAGE = 50
@@ -89,7 +91,7 @@ def users_page(request: Request, db: Session, q: str = "", page: int = 0, done: 
         registration_message=server_settings.get(db, "registration_message"),
         email_confirmation=server_settings.get(db, "email_confirmation") == "on",
         smtp=request.app.state.settings,
-        mail_ready=request.app.state.mailer.is_configured,
+        mail_ready=mail_ready(request),
         done=done,
         **extra,
     )
@@ -133,8 +135,13 @@ def unlock(db: Db, session: Change, user_id: int):
 
 @router.post("/users/{user_id}/reset-password", dependencies=[Csrf])
 def reset_password(request: Request, db: Db, session: Change, user_id: int):
-    """Sends the user a link: admins never see or set passwords."""
+    """Sends the user a link: admins never see or set passwords. Without SMTP the admin gets the link to pass on."""
     user = target(db, user_id)
+    if not mail_ready(request):
+        audit(db, "password reset link shown to admin", user, actor=session.user)
+        link = new_reset_link(db, request.app.state.settings.public_url, user, HANDED_RESET_TIME)
+        text = f"Give this link to {user.email}, and only to them: it sets a new password, once, within 24 hours."
+        return show_link(request, "Password link", text, link, "/admin")
     audit(db, "password reset link sent", user, actor=session.user)
     send_reset(request, db, user, by_admin=True)
     return redirect("/admin?done=reset-sent")
@@ -201,12 +208,15 @@ def invite(request: Request, db: Db, session: Change, email: Annotated[str, Form
                   expires_at=utcnow() + INVITE_TIME))  # fmt: skip
     audit(db, "invited to the server", None, actor=session.user, details=email)
     db.commit()
+    link = f"{request.app.state.settings.public_url}/invite/{token}"
+    if not mail_ready(request):
+        text = f"Give this link to {email}, and only to them: it creates their account, once, within 7 days."
+        return show_link(request, "Invitation", text, link, "/admin")
     send_mail(
         request,
         email,
         "Crashdesk: invitation",
-        f"{session.user.email} invites you to create an account on Crashdesk.\n\n"
-        f"Accept within 7 days: {request.app.state.settings.public_url}/invite/{token}\n",
+        f"{session.user.email} invites you to create an account on Crashdesk.\n\nAccept within 7 days: {link}\n",
     )
     return redirect("/admin?done=invited")
 

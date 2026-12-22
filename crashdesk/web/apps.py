@@ -14,16 +14,19 @@ from crashdesk.logs import usage_today
 from crashdesk.manage import SLUG, new_app_key
 from crashdesk.models import AlertRule, AlertTarget, App, Invite, Membership, User
 from crashdesk.security.tokens import new_token, token_hash
+from crashdesk.web.auth import pending_invites
 from crashdesk.web.core import (
     Db,
     FullSession,
     audit,
     check_csrf,
     find_user,
+    mail_ready,
     redirect,
     render,
     require_confirmation,
     send_mail,
+    show_link,
 )
 
 INVITE_TIME = timedelta(days=7)
@@ -66,6 +69,7 @@ def settings_page(request: Request, db: Session, member: Membership, status_code
             for target in db.scalars(select(AlertTarget).where(AlertTarget.app_id == app.id).order_by(AlertTarget.id))
         ],
         alert_kinds=ALERT_KINDS,
+        mail_ready=mail_ready(request),
         **context,
     )
 
@@ -80,7 +84,8 @@ def apps(request: Request, db: Db, session: FullSession, done: str = ""):
     rows = db.scalars(
         select(Membership).join(App).where(Membership.user_id == session.user_id).order_by(App.name)
     ).all()
-    return render(request, "apps/index.html", memberships=rows, done=done)
+    return render(request, "apps/index.html", memberships=rows, done=done,
+                  invites=pending_invites(request, db, session.user))  # fmt: skip
 
 
 @router.post("/apps", dependencies=[Csrf])
@@ -196,12 +201,18 @@ def invite(
                   invited_by=session.user_id, expires_at=utcnow() + INVITE_TIME))  # fmt: skip
     audit(db, "invited", session.user, details=f"{email} to {slug} as {role}")
     db.commit()
+    link = f"{request.app.state.settings.public_url}/invite/{token}"
+    if not mail_ready(request):
+        text = f"Give this link to {email}, and only to them: it lets them join {member.app.name}, once, within 7 days."
+        if existing is not None:
+            text += " They have an account, so the invitation also waits for them on their Apps page."
+        return show_link(request, "Invitation", text, link, f"/apps/{slug}/settings")
     send_mail(
         request,
         email,
         f"Crashdesk: invitation to {member.app.name}",
         f"{session.user.email} invites you to see the crash reports and logs of {member.app.name} on Crashdesk.\n\n"
-        f"Accept within 7 days: {request.app.state.settings.public_url}/invite/{token}\n",
+        f"Accept within 7 days: {link}\n",
     )
     return redirect(f"/apps/{slug}/settings?done=invited")
 

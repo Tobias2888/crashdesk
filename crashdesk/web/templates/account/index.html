@@ -106,6 +106,21 @@
   {% endif %}
 </div>
 
+<h2>Recent activity</h2>
+<div class="card">
+  <p class="small muted">Something here that was not you? Change your password and tell the server's admin.</p>
+  <table>
+    <tr><th>When</th><th>What</th><th>By</th></tr>
+    {% for entry in activity %}
+    <tr>
+      <td class="small">{{ entry.at | when }}</td>
+      <td class="small">{{ entry.action }}{% if entry.details %} <span class="muted">{{ entry.details }}</span>{% endif %}</td>
+      <td class="small">{{ "you" if entry.actor_id == account.id else "the server's admin" }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+
 <h2>API tokens</h2>
 <div class="card">
   <p class="small muted">For scripts: they can list and download crash reports and logs of the chosen apps, and never change anything.</p>

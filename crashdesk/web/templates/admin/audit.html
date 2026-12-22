@@ -2,7 +2,7 @@
 {% block title %}Audit log{% endblock %}
 {% block content %}
 <h1>Admin</h1>
-<p class="actions"><a href="/admin">Users</a> <strong>Audit log</strong></p>
+{% set tab = "Audit log" %}{% include "admin/_tabs.html" %}
 <form class="actions" method="get" action="/admin/audit">
   <input class="inline" type="text" name="q" value="{{ q }}" placeholder="E-mail of a person" aria-label="E-mail">
   <button class="secondary">Filter</button>

@@ -26,10 +26,10 @@ every start.
 
 ## Accounts
 
-- **Registration** is *closed* on a new server: only people invited by e-mail can create an account. An admin can
+- **Registration** is *closed* on a new server: only invited people can create an account. An admin can
   open or pause it in the admin panel. The first admin is made with `crashdesk create-admin <e-mail>`.
 - With registration open, new accounts can start right away. In the admin panel, *New accounts must confirm their
-  e-mail address* (off by default, needs SMTP) makes them open a link from a mail first. Without it, nobody checks that
+  e-mail address* (off by default, no effect without SMTP) makes them open a link from a mail first. Without it, nobody checks that
   an address belongs to the person who typed it, and the register form says when an address is taken.
 - **Two-factor login is required.** After the first login every account sets up an authenticator app (TOTP) or a
   passkey before it can see anything, and gets 10 one-time recovery codes. 2FA cannot be switched off; the last
@@ -37,8 +37,10 @@ every start.
 - **Passkeys** log in without a password, and also work as the second step after it. Each one gets a name.
   Passkeys need the exact `PUBLIC_URL` and https (or `localhost`).
 - Removing a factor, new recovery codes, a new password, a new app key or deleting an app need a fresh confirmation
-  (password + code, or a passkey) from the last 10 minutes. Each such change is e-mailed to the account.
-- **Password reset** by e-mail link (30 minutes, once); it logs out every session, and the second step stays.
+  (password + code, or a passkey) from the last 10 minutes. Each such change is listed under
+  *Recent activity* on the account page, and e-mailed to the account if SMTP is set up.
+- **Password reset** by e-mail link (30 minutes, once); it logs out every session, and the second step stays. Without
+  SMTP, an admin makes the link (24 hours, once) in the admin panel, or `crashdesk reset-password <e-mail>` prints it.
 - **Sessions** are listed with browser, network (last part of the address hidden), start and last activity; each can be
   ended, or all others at once.
 - Lost every factor and all recovery codes: an admin resets it in the admin panel, or `crashdesk reset-2fa <e-mail>`.
@@ -120,14 +122,16 @@ downloaded: one report as `.json`, a problem with all its reports as `.zip`. Own
 
 For admins (`/admin`): list and search users (created, last login, second step, number of apps), lock and unlock
 accounts (locking ends their sessions and stops their API tokens), send a password reset link (admins never see or set
-passwords), reset someone's second step, make or remove admins, **delete accounts for good** (typing the address to
+passwords; without SMTP they get the link to pass on), reset someone's second step, make or remove admins, **delete accounts for good** (typing the address to
 confirm; apps they own alone are deleted only if chosen), invite people to create an account, and set
 registration to open, paused (with a message) or closed. Every change needs a fresh confirmation and is written to the
 audit log, which the panel shows.
 
 ## Apps and API tokens
 
-Anyone logged in can create apps. An app has owners and members; owners invite people by e-mail, change roles,
+Anyone logged in can create apps. People who have an account find
+invitations on their Apps page and accept or decline them there; with SMTP set up, only once their address is
+confirmed (otherwise the link is needed). An app has owners and members; owners invite people (by e-mail or with a link), change roles,
 replace the key and delete the app. A **read-only API token** (account page) is made for chosen apps, may expire,
 is shown once and stored only as a hash:
 
@@ -147,9 +151,22 @@ curl -H "Authorization: Bearer cd_..." https://crashes.example.org/api/v1/apps
 
 ## E-mail
 
+E-mail is optional. Without `SMTP_HOST` and `SMTP_FROM`:
+
+| | With SMTP | Without |
+|---|---|---|
+| Invitations | mailed | the link is shown once to whoever invites, to pass on |
+| Forgotten password | link by mail | an admin makes a link, or `crashdesk reset-password <e-mail>` |
+| Security notices | mailed, and on the account page | on the account page (*Recent activity*) |
+| Alerts | e-mail and webhooks | webhooks |
+| Confirming addresses | if switched on | skipped |
+
+Whoever is shown a link could also open it themselves, so accounts made that way stay marked *not confirmed*, and
+every link an admin makes is in the audit log.
+
 The admin panel shows the SMTP settings in use (never the password) and has a **Send test mail** button that sends
 right away and shows why it failed, if it does. `crashdesk send-test-mail you@example.org` does the same on the
-command line. Without SMTP, mails are only logged.
+command line.
 
 ## Health checks
 
