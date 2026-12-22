@@ -104,6 +104,22 @@ def reset_2fa(settings: Settings, options: argparse.Namespace) -> int:
     return 0
 
 
+def reset_password(settings: Settings, options: argparse.Namespace) -> int:
+    """Prints a link to set a new password: the way back in for an admin on a server without e-mail."""
+    from crashdesk.web.auth import HANDED_RESET_TIME, new_reset_link
+
+    db = Database(settings.database_url)
+    with db.sessions() as session:
+        user = session.scalar(select(User).where(User.email == options.email.strip().lower()))
+        if user is None:
+            print(f"No user {options.email}", file=sys.stderr)
+            return 1
+        session.add(AuditEntry(action="password reset link made", user_id=user.id, details="from the command line"))
+        link = new_reset_link(session, settings.public_url, user, HANDED_RESET_TIME)
+        print(f"Link to set a new password for {user.email} (works once, for 24 hours):\n{link}")
+    return 0
+
+
 def reset_second_factors(session, user: User) -> None:
     """For people who lost every factor: they must set up a new one at their next login. Logs them out."""
     user.totp_secret = user.totp_pending = user.totp_enabled_at = user.totp_last_step = None
@@ -177,6 +193,8 @@ def main(argv: list[str] | None = None) -> int:
     app.add_argument("--owner", required=True, help="e-mail of the owner")
     reset = commands.add_parser("reset-2fa", help="remove all second factors of a user who lost them")
     reset.add_argument("email")
+    password = commands.add_parser("reset-password", help="print a link to set a new password (needs no e-mail)")
+    password.add_argument("email")
     importer = commands.add_parser("import-reports", help="read the report folders of the old crash server")
     importer.add_argument("folder", help="the --folder of the old server, e.g. /reports")
     importer.add_argument("--app", required=True, help="slug of the app the reports belong to")
@@ -197,6 +215,8 @@ def main(argv: list[str] | None = None) -> int:
         return create_app_command(settings, options)
     if options.command == "reset-2fa":
         return reset_2fa(settings, options)
+    if options.command == "reset-password":
+        return reset_password(settings, options)
     if options.command == "import-reports":
         return import_reports(settings, options)
     if options.command == "maintenance":

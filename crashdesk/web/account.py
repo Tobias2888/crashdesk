@@ -10,7 +10,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from crashdesk.db import utcnow
-from crashdesk.models import ApiToken, App, Membership, Passkey, User, WebSession
+from crashdesk.models import ApiToken, App, AuditEntry, Membership, Passkey, User, WebSession
 from crashdesk.security import passkeys, totp
 from crashdesk.security.passwords import hash_password, password_problem, verify_password
 from crashdesk.security.tokens import new_token, token_hash
@@ -34,6 +34,7 @@ from crashdesk.web.core import (
 router = APIRouter(prefix="/account")
 Csrf = Depends(check_csrf)
 NAME_LIMIT = 60
+ACTIVITY = 20  # newest security-relevant changes shown on the account page
 
 
 def keys(request: Request):
@@ -57,6 +58,12 @@ def overview(request: Request, db: Session, session: WebSession, status_code: in
     ).all()
     tokens = db.scalars(select(ApiToken).where(ApiToken.user_id == user.id).order_by(ApiToken.created_at)).all()
     apps = db.scalars(select(App).join(Membership).where(Membership.user_id == user.id).order_by(App.name)).all()
+    activity = db.scalars(
+        select(AuditEntry)
+        .where(AuditEntry.user_id == user.id)
+        .order_by(AuditEntry.at.desc(), AuditEntry.id.desc())
+        .limit(ACTIVITY)
+    ).all()
     return render(
         request,
         "account/index.html",
@@ -66,6 +73,7 @@ def overview(request: Request, db: Session, session: WebSession, status_code: in
         sessions=sessions,
         tokens=tokens,
         apps=apps,
+        activity=activity,
         now=utcnow(),
         **context,
     )

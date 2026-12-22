@@ -80,18 +80,19 @@
   <table>
     {% for target, secret in targets %}
     <tr>
-      <td>{% if target.kind == "email" %}E-mail to {{ target.user.email }}{% else %}Webhook ({{ target.format }}) <code class="small">{{ target.url }}</code>
+      <td>{% if target.kind == "email" %}E-mail to {{ target.user.email }}{% if not mail_ready %} <span class="error-text small">not sent: this server has no e-mail set up</span>{% endif %}{% else %}Webhook ({{ target.format }}) <code class="small">{{ target.url }}</code>
         <div class="small muted">Signing secret: <code>{{ secret }}</code></div>{% endif %}
         {% if target.last_error %}<div class="small error-text">Failed {{ target.last_error_at | when }}: {{ target.last_error }}</div>{% endif %}</td>
       <td class="small muted">{% if target.kind == "webhook" %}last sent: {{ target.last_sent_at | when }}{% endif %}</td>
-      <td class="small">
-        <form method="post" action="/apps/{{ app.slug }}/alerts/targets/{{ target.id }}/test"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Test</button></form> ·
+      <td class="small row-actions">
+        <form method="post" action="/apps/{{ app.slug }}/alerts/targets/{{ target.id }}/test"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Test</button></form>
         <form method="post" action="/apps/{{ app.slug }}/alerts/targets/{{ target.id }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Delete</button></form>
       </td>
     </tr>
     {% endfor %}
   </table>
   {% endif %}
+  {% if mail_ready %}
   <form method="post" action="/apps/{{ app.slug }}/alerts/targets">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="email">
     <div class="actions">
@@ -99,6 +100,7 @@
       <button class="secondary">Add e-mail</button>
     </div>
   </form>
+  {% endif %}
   <form method="post" action="/apps/{{ app.slug }}/alerts/targets">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="webhook">
     <div class="actions">
@@ -157,7 +159,7 @@
       <div class="actions">
         <input id="invite-email" class="inline" type="email" name="email" placeholder="e-mail" required>
         <select class="inline" name="role" aria-label="Role"><option value="member">member</option><option value="owner">owner</option></select>
-        <button class="secondary">Send invitation</button>
+        <button class="secondary">{{ "Send invitation" if mail_ready else "Make invitation link" }}</button>
       </div>
     </form>
   {% endif %}

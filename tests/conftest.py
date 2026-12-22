@@ -18,7 +18,7 @@ from crashdesk.main import create_app
 from crashdesk.manage import new_app_key
 from crashdesk.models import App, Membership, User
 from crashdesk.security import totp
-from crashdesk.security.mail import MemoryMailer
+from crashdesk.security.mail import Mailer, MemoryMailer
 from crashdesk.security.passwords import hash_password
 from tests.helpers import Browser, ImmediateExecutor
 
@@ -90,6 +90,15 @@ def mailer(settings: Settings) -> MemoryMailer:
 def client(settings: Settings, db: Database, mailer: MemoryMailer) -> Iterator[TestClient]:
     with TestClient(
         create_app(settings, mailer=mailer, mail_queue=ImmediateExecutor(), housekeeping=False)
+    ) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def plain_client(settings: Settings, db: Database) -> Iterator[TestClient]:
+    """A server without SMTP."""
+    with TestClient(
+        create_app(settings, mailer=Mailer(settings), mail_queue=ImmediateExecutor(), housekeeping=False)
     ) as test_client:
         yield test_client
 

@@ -4,20 +4,21 @@ and invitations."""
 from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from crashdesk import server_settings
 from crashdesk.db import utcnow
-from crashdesk.models import EmailToken, Invite, Membership, User, WebSession
+from crashdesk.models import App, EmailToken, Invite, Membership, User, WebSession
 from crashdesk.security import passkeys
 from crashdesk.security.passwords import hash_password, needs_rehash, password_problem, verify_password
 from crashdesk.security.tokens import new_token, token_hash
 from crashdesk.web import factors
 from crashdesk.web.core import (
     Db,
+    FullSession,
     audit,
     check_csrf,
     client_address,
@@ -25,6 +26,7 @@ from crashdesk.web.core import (
     end_session,
     find_user,
     is_secure,
+    mail_ready,
     notify_security,
     redirect,
     render,
@@ -34,6 +36,7 @@ from crashdesk.web.core import (
 )
 
 RESET_TIME = timedelta(minutes=30)
+HANDED_RESET_TIME = timedelta(hours=24)  # links an admin passes on by hand
 VERIFY_TIME = timedelta(hours=24)
 CHALLENGE_COOKIE = "crashdesk_challenge"
 
@@ -100,7 +103,7 @@ def login(
         return refuse("Wrong e-mail address or password.")
     if user.is_locked:
         return refuse("This account is locked. Ask the server's admin.", 403)
-    if user.must_confirm_email:
+    if user.must_confirm_email and mail_ready(request):
         return refuse("Confirm your e-mail address first: open the link in the mail we sent you.", 403)
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(password)
@@ -186,7 +189,7 @@ async def passkey_login(request: Request):
             return JSONResponse({"error": "This passkey belongs to another account"}, status_code=400)
         if user.is_locked:
             return JSONResponse({"error": "This account is locked. Ask the server's admin."}, status_code=403)
-        if user.must_confirm_email:
+        if user.must_confirm_email and mail_ready(request):
             return JSONResponse({"error": "Confirm your e-mail address first."}, status_code=403)
         response = JSONResponse({"redirect": safe_next(str(data.get("next") or "/"))})
         finish_login(request, response, db, user)
@@ -216,6 +219,15 @@ def accept_invite(db: Session, invite: Invite, user: User) -> None:
         member = db.get(Membership, (invite.app_id, user.id))
         if member is None:
             db.add(Membership(app_id=invite.app_id, user_id=user.id, role=invite.role or "member"))
+        # Other invitations to the same app must not bring them back after they were removed
+        db.execute(
+            delete(Invite).where(
+                Invite.app_id == invite.app_id,
+                Invite.email == invite.email,
+                Invite.id != invite.id,
+                Invite.accepted_at.is_(None),
+            )
+        )
     invite.accepted_at = utcnow()
     audit(db, "invite accepted", user, details=invite.app.name if invite.app else "account")
 
@@ -271,7 +283,8 @@ def register(
     if password != password_again:
         return refuse("The passwords differ.")
 
-    confirming = found is None and server_settings.get(db, "email_confirmation") == "on"
+    # Without SMTP nobody could ever confirm, so the setting only counts with it
+    confirming = found is None and server_settings.get(db, "email_confirmation") == "on" and mail_ready(request)
     existing = find_user(db, email)
     if existing is not None:
         if found is not None:
@@ -295,8 +308,8 @@ def register(
     audit(db, "account created", user)
     if found is not None or not confirming:
         if found is not None:
-            # The invitation link proves the address
-            user.email_verified_at = utcnow()
+            # The link proves the address if it came by mail, not if the inviter passed it on
+            user.email_verified_at = utcnow() if mail_ready(request) else None
             accept_invite(db, found, user)
         response = redirect("/account/setup")
         start_session(request, response, db, user, "setup")
@@ -345,11 +358,13 @@ def verify_email(request: Request, db: Db, token: str):
 
 @router.get("/forgot")
 def forgot_page(request: Request):
-    return render(request, "forgot.html")
+    return render(request, "forgot.html", mail_ready=mail_ready(request))
 
 
 @router.post("/forgot", dependencies=[Csrf])
 def forgot(request: Request, db: Db, email: Annotated[str, Form(max_length=254)]):
+    if not mail_ready(request):
+        return render(request, "forgot.html", mail_ready=False)
     sent = render(
         request,
         "message.html",
@@ -365,18 +380,24 @@ def forgot(request: Request, db: Db, email: Annotated[str, Form(max_length=254)]
     return sent
 
 
-def send_reset(request: Request, db: Session, user: User, by_admin: bool = False) -> None:
+def new_reset_link(db: Session, public_url: str, user: User, valid: timedelta) -> str:
+    """Older links of the user stop working."""
     db.execute(delete(EmailToken).where(EmailToken.user_id == user.id, EmailToken.purpose == "reset"))
     token = new_token()
-    db.add(EmailToken(user_id=user.id, purpose="reset", token_hash=token_hash(token), expires_at=utcnow() + RESET_TIME))
+    db.add(EmailToken(user_id=user.id, purpose="reset", token_hash=token_hash(token), expires_at=utcnow() + valid))
     db.commit()
+    return f"{public_url}/reset/{token}"
+
+
+def send_reset(request: Request, db: Session, user: User, by_admin: bool = False) -> None:
+    link = new_reset_link(db, request.app.state.settings.public_url, user, RESET_TIME)
     reason = "The server's admin sent you" if by_admin else "Someone (hopefully you) asked for"
     send_mail(
         request,
         user.email,
         "Crashdesk: set a new password",
         f"{reason} a link to set a new password for {user.email}. It works once, for 30 minutes:\n\n"
-        f"{request.app.state.settings.public_url}/reset/{token}\n\n"
+        f"{link}\n\n"
         "If you did not ask for it, ignore this mail: your password stays as it is.\n",
     )
 
@@ -405,8 +426,9 @@ def reset(
     row.used_at = utcnow()
     user.password_hash = hash_password(password)
     user.password_changed_at = utcnow()
-    # A reset link also proves the address
-    user.email_verified_at = user.email_verified_at or utcnow()
+    # A reset link that came by mail also proves the address
+    if mail_ready(request):
+        user.email_verified_at = user.email_verified_at or utcnow()
     user.must_confirm_email = False
     db.execute(delete(WebSession).where(WebSession.user_id == user.id))
     audit(db, "password reset", user)
@@ -416,6 +438,55 @@ def reset(
 
 
 # ---- invitations ---------------------------------------------------------------------------------------------------
+
+
+def pending_invites(request: Request, db: Session, user: User) -> list[Invite]:
+    """Open invitations to apps that the user can accept without the link, the newest per app.
+
+    Anyone can register with any address, so the address alone is not enough: it must be confirmed. Where no mail can
+    confirm it, the account must be older than the invitation, so that nobody can register to grab one."""
+    if user.email_verified_at is None and mail_ready(request):
+        return []
+    query = (
+        select(Invite)
+        .join(App)
+        .where(
+            Invite.email == user.email,
+            Invite.accepted_at.is_(None),
+            Invite.expires_at > utcnow(),
+            Invite.app_id.not_in(select(Membership.app_id).where(Membership.user_id == user.id)),
+        )
+        .order_by(App.name, Invite.id)
+    )
+    if user.email_verified_at is None:
+        query = query.where(Invite.created_at >= user.created_at)
+    return list({invite.app_id: invite for invite in db.scalars(query)}.values())
+
+
+def own_invite(request: Request, db: Session, user: User, invite_id: int) -> Invite:
+    invite = next((row for row in pending_invites(request, db, user) if row.id == invite_id), None)
+    if invite is None:
+        raise HTTPException(404)
+    return invite
+
+
+@router.post("/invitations/{invite_id}/accept", dependencies=[Csrf])
+def accept_pending(request: Request, db: Db, session: FullSession, invite_id: int):
+    invite = own_invite(request, db, session.user, invite_id)
+    accept_invite(db, invite, session.user)
+    db.commit()
+    return redirect(f"/apps/{invite.app.slug}")
+
+
+@router.post("/invitations/{invite_id}/decline", dependencies=[Csrf])
+def decline_pending(request: Request, db: Db, session: FullSession, invite_id: int):
+    invite = own_invite(request, db, session.user, invite_id)
+    audit(db, "invite declined", session.user, details=invite.app.name)
+    db.execute(
+        delete(Invite).where(Invite.app_id == invite.app_id, Invite.email == invite.email, Invite.accepted_at.is_(None))
+    )
+    db.commit()
+    return redirect("/apps?done=declined")
 
 
 @router.get("/invite/{token}")

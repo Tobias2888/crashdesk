@@ -1,4 +1,5 @@
-"""Sending e-mail over SMTP with STARTTLS. Without SMTP_HOST the mails are only written to the log (development)."""
+"""Sending e-mail over SMTP with STARTTLS. Without SMTP_HOST only their
+subjects are logged: the pages then show links and notices themselves."""
 
 import logging
 import smtplib

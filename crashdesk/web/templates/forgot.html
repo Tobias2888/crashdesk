@@ -4,12 +4,17 @@
 {% block content %}
 <h1>New password</h1>
 <div class="card">
+  {% if mail_ready %}
   <form method="post" action="/forgot">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label for="email">E-mail of your account</label>
     <input id="email" type="email" name="email" autocomplete="username" required autofocus>
     <div class="actions"><button>Send a link</button></div>
   </form>
+  {% else %}
+  <p>This server sends no e-mail. Ask its admin for a link to set a new password.</p>
+  <p class="small">You are the admin? Another admin can make the link, or run <code>crashdesk reset-password &lt;e-mail&gt;</code> on the server.</p>
+  {% endif %}
   <p class="muted small">The second step of the login stays as it is: you still need your authenticator app, a passkey or a recovery code afterwards.</p>
 </div>
 {% endblock %}

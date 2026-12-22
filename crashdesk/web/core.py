@@ -271,6 +271,16 @@ def send_mail(request: Request, to: str, subject: str, text: str) -> None:
     request.app.state.mail_queue.submit(request.app.state.mailer.send, Mail(to=to, subject=subject, text=text))
 
 
+def mail_ready(request: Request) -> bool:
+    """Without SMTP, links are shown to the person who made them, to pass them on another way."""
+    return request.app.state.mailer.is_configured
+
+
+def show_link(request: Request, title: str, text: str, link: str, back: str) -> HTMLResponse:
+    """The only time a link is seen: the database keeps just its hash."""
+    return render(request, "link.html", title=title, text=text, link=link, back=back)
+
+
 def notify_security(request: Request, user: User, what: str) -> None:
     send_mail(
         request,

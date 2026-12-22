@@ -220,6 +220,7 @@ class Invite(Base):
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     app: Mapped[App | None] = relationship()
+    inviter: Mapped[User | None] = relationship()
 
 
 class ApiToken(Base):
